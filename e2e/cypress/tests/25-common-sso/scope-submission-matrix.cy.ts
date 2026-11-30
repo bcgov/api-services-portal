@@ -1,4 +1,11 @@
-import { grant, grantsUrl, run, submission, submitUrl } from './helpers'
+import {
+  grant,
+  grantsUrl,
+  integrationClientId,
+  run,
+  submission,
+  submitUrl,
+} from './helpers'
 
 const storedScopes = ['read', 'write']
 const declaredScopes = [...storedScopes, 'manage']
@@ -62,7 +69,7 @@ describe('Common SSO scope submissions across SDX connection states', () => {
           }
 
           run({
-            initial: hasConnection ? 'approved' : 'empty',
+            initial: hasConnection ? 'dev' : 'empty',
             onboarded: state.onboarded,
             steps: state.onboarded && !state.approved
               ? [submit, { url: grantsUrl('dev', 'pending') }]
@@ -108,7 +115,7 @@ describe('Common SSO scope submissions across SDX connection states', () => {
             expect(write.requesterDetails.scopes).deep.eq(change.scopes)
             expect(write.requesterDetails.client).include({
               integrationId: 'integration',
-              clientId: 'client-dev',
+              clientId: integrationClientId,
             })
 
             if (hasConnection) {

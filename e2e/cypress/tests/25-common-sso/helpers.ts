@@ -5,12 +5,13 @@ export const serversUrl = '/v1/resource-servers?environment=dev'
 export const grantsUrl = (environment = 'dev', status = 'approved') =>
   `/v1/integrations/integration/allowed-services?environment=${environment}&status=${status}`
 export const submitUrl = '/v1/integrations/integration/access-requests'
+export const integrationClientId = 'integration-client'
 export const submission = (
   environment = 'dev',
   service: Record<string, unknown> = {}
 ) => ({
   requester: { displayName: 'CSS user', email: 'css@example.test' },
-  clientId: `client-${environment}`,
+  clientId: integrationClientId,
   privacyZone: 'urn:consumer',
   policyVersion: 'SDX.R1.00',
   resourceServers: [
