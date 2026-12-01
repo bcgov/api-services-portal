@@ -69,7 +69,7 @@ describe('Partner discovery and environment access', () => {
         expect(result.callbacks[0].body.resourceServers).deep.eq([])
         expect(result.callbacks[1]).deep.eq({
           method: 'PUT',
-          path: '/requests/integration/sdx-allowed-access',
+          path: '/requests/integration/p2p-allowed-access',
           body: approved.body,
         })
         expect(approved.callback.results).have.length(1)

@@ -138,7 +138,7 @@ export const registerIntegrationAccessRoutes: FastifyPluginAsyncTypebox =
           },
           callbacks: {
             provisionAllowedServices: {
-              '/requests/{$request.params#/integrationId}/sdx-allowed-access': {
+              '/requests/{$request.params#/integrationId}/p2p-allowed-access': {
                 put: {
                   requestBody: {
                     required: true,

@@ -54,7 +54,7 @@ export class CommonSsoService {
   ): Promise<void> {
     const path = `requests/${encodeURIComponent(
       request.integrationId
-    )}/sdx-allowed-access`;
+    )}/p2p-allowed-access`;
 
     this.logger?.debug(
       {

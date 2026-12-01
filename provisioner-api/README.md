@@ -233,7 +233,7 @@ The partner OpenAPI document is produced by `npm run spec`; use
 `npm run spec -- --internal` for the Portal contract. Offline spec generation
 uses example authentication configuration and never starts a listener.
 
-CSS receives `PUT /requests/{integrationId}/sdx-allowed-access` with the approved
+CSS receives `PUT /requests/{integrationId}/p2p-allowed-access` with the approved
 grant payload. Non-2xx and transport failures map to 502; this change adds no
 callback retries. Confirm replacement/idempotency and retry semantics with CSS.
 
