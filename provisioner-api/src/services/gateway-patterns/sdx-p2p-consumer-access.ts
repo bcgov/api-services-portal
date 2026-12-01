@@ -94,16 +94,17 @@ export class SDXP2PConsumerAccessPattern implements PatternProcessor {
         },
       };
     } else {
+      const integrationId =
+        connection?.requesterDetails.client?.integrationId;
       const completeAllowedAccess =
-        await this.integrationAccessService.buildCompleteIntegrationAllowedServices(
-          connection?.requesterDetails.client?.integrationId,
-          'approved',
-          {
-            skipMalformedConnections: ctx?.action === 'delete',
-            excludeConnectionIds:
-              ctx?.action === 'delete' ? [inputs.connId] : undefined,
-          }
-        );
+        ctx?.action === 'delete'
+          ? await this.integrationAccessService.buildCompleteIntegrationAllowedServicesForRevocation(
+              integrationId,
+              inputs.connId
+            )
+          : await this.integrationAccessService.buildCompleteIntegrationAllowedServices(
+              integrationId
+            );
       const allowedAccess = {
         ...completeAllowedAccess,
         resourceServers: completeAllowedAccess.resourceServers.filter(

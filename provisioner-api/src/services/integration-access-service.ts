@@ -376,17 +376,13 @@ export class IntegrationAccessService {
   async buildIntegrationAllowedServices(
     integrationId: string,
     environment: string,
-    status: 'approved' | 'pending',
-    options: {
-      skipMalformedConnections?: boolean;
-      excludeConnectionIds?: string[];
-    } = {}
+    status: 'approved' | 'pending'
   ): Promise<TIntegrationAccessRequest> {
     return this.buildIntegrationAllowedServicesSnapshot(
       integrationId,
       environment,
       status,
-      options
+      {}
     );
   }
 
@@ -395,18 +391,35 @@ export class IntegrationAccessService {
    * every SDX environment.
    */
   async buildCompleteIntegrationAllowedServices(
-    integrationId: string,
-    status: 'approved' | 'pending',
-    options: {
-      skipMalformedConnections?: boolean;
-      excludeConnectionIds?: string[];
-    } = {}
+    integrationId: string
   ): Promise<TIntegrationAccessRequest> {
     return this.buildIntegrationAllowedServicesSnapshot(
       integrationId,
       undefined,
-      status,
-      options
+      'approved',
+      {}
+    );
+  }
+
+  /**
+   * Builds the complete approved state after one connection is revoked.
+   * The member API may still return that connection while handling its delete,
+   * and unrelated malformed legacy rows must not block the revocation callback.
+   */
+  async buildCompleteIntegrationAllowedServicesForRevocation(
+    integrationId: string,
+    connectionId: string
+  ): Promise<TIntegrationAccessRequest> {
+    return this.buildIntegrationAllowedServicesSnapshot(
+      integrationId,
+      undefined,
+      'approved',
+      {
+        skipMalformedConnections: true,
+        excludeConnectionIds: [
+          requireNonBlank(connectionId, 'Revoking connection ID'),
+        ],
+      }
     );
   }
 

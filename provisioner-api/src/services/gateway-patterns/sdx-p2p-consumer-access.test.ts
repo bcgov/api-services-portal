@@ -53,6 +53,12 @@ function buildPattern(access = allowedAccess, calls: unknown[][] = []) {
       calls.push(args);
       return access;
     },
+    buildCompleteIntegrationAllowedServicesForRevocation: async (
+      ...args: unknown[]
+    ) => {
+      calls.push(args);
+      return access;
+    },
   };
   return new SDXP2PConsumerAccessPattern(
     sdx as never,
@@ -149,16 +155,7 @@ test('marks the ServiceAccess for removal on a full delete', async () => {
   assert.equal(pattern.deleteHandling(data), 'delete');
   const serviceAccess = documents.find((d) => d.kind === 'ServiceAccess');
   assert.equal(serviceAccess._action, 'delete');
-  assert.deepEqual(calls, [
-    [
-      'integration-1',
-      'approved',
-      {
-        skipMalformedConnections: true,
-        excludeConnectionIds: ['conn-1'],
-      },
-    ],
-  ]);
+  assert.deepEqual(calls, [['integration-1', 'conn-1']]);
   const allowedServices = documents.find(
     (d) => d.kind === 'IntegrationAllowedServices'
   );

@@ -1016,10 +1016,8 @@ test('builds complete approved state across every environment', async () => {
     },
   });
 
-  const response = await service.buildCompleteIntegrationAllowedServices(
-    'integration-a',
-    'approved'
-  );
+  const response =
+    await service.buildCompleteIntegrationAllowedServices('integration-a');
 
   assert.deepEqual(response, {
     integrationId: 'integration-a',
@@ -1077,10 +1075,8 @@ test('keeps one resource server as separate entries in each environment', async 
     },
   });
 
-  const response = await service.buildCompleteIntegrationAllowedServices(
-    'integration-a',
-    'approved'
-  );
+  const response =
+    await service.buildCompleteIntegrationAllowedServices('integration-a');
 
   assert.deepEqual(response.resourceServers, [
     {
@@ -1121,11 +1117,11 @@ test('complete state retains other environments while excluding a revoked connec
     },
   });
 
-  const response = await service.buildCompleteIntegrationAllowedServices(
-    'integration-a',
-    'approved',
-    { excludeConnectionIds: ['connection-dev'] }
-  );
+  const response =
+    await service.buildCompleteIntegrationAllowedServicesForRevocation(
+      'integration-a',
+      'connection-dev'
+    );
 
   assert.deepEqual(response, {
     integrationId: 'integration-a',
@@ -1148,11 +1144,11 @@ test('excludes a revoking connection while retaining its callback identity', asy
     connections: [existingConnection()],
   });
 
-  const response = await service.buildCompleteIntegrationAllowedServices(
-    'integration-a',
-    'approved',
-    { excludeConnectionIds: ['connection-1'] }
-  );
+  const response =
+    await service.buildCompleteIntegrationAllowedServicesForRevocation(
+      'integration-a',
+      'connection-1'
+    );
 
   assert.deepEqual(response, {
     integrationId: 'integration-a',
@@ -1311,10 +1307,12 @@ test('keeps apply strict but skips malformed legacy rows during revocation', asy
           scopes: undefined as unknown as string[],
         },
       }),
+      existingConnection({ id: 'revoking', serviceId: 'service-c' }),
     ],
     catalog: {
       'service-a': catalogService('service-a', 'provider-a'),
       'service-b': catalogService('service-b', 'provider-a'),
+      'service-c': catalogService('service-c', 'provider-a'),
     },
   });
 
@@ -1323,12 +1321,11 @@ test('keeps apply strict but skips malformed legacy rows during revocation', asy
     /does not contain a valid scope list/
   );
 
-  const response = await service.buildIntegrationAllowedServices(
-    'integration-a',
-    'dev',
-    'approved',
-    { skipMalformedConnections: true }
-  );
+  const response =
+    await service.buildCompleteIntegrationAllowedServicesForRevocation(
+      'integration-a',
+      'revoking'
+    );
 
   assert.deepEqual(response, {
     integrationId: 'integration-a',
