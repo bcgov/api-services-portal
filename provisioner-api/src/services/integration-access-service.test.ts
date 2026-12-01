@@ -607,6 +607,47 @@ test('updates retained access before removing omitted approved and pending conne
   });
 });
 
+test('rejects an omitted pending-active connection before applying retained changes', async () => {
+  const retained = existingConnection({
+    id: 'connection-a',
+    serviceId: 'service-a',
+    requesterDetails: {
+      ...existingConnection().requesterDetails,
+      scopes: ['read', 'write'],
+    },
+  });
+  const omittedPendingActive = existingConnection({
+    id: 'connection-b',
+    serviceId: 'service-b',
+    isApproved: false,
+    isActive: true,
+  });
+  const { service, writes, removals, lifecycleWrites } = createService({
+    catalog: { 'service-a': catalogService('service-a', 'provider-a') },
+    connections: [retained, omittedPendingActive],
+  });
+
+  await assert.rejects(
+    service.submitIntegrationAccessRequest(
+      'submission-2',
+      consumerSubsystem,
+      'integration-a',
+      accessRequest([
+        {
+          id: 'provider-a',
+          environment: 'dev',
+          services: [{ name: 'service-a', scopes: ['read'] }],
+        },
+      ])
+    ),
+    /active and awaiting approval/
+  );
+
+  assert.deepEqual(writes, []);
+  assert.deepEqual(removals, []);
+  assert.deepEqual(lifecycleWrites, []);
+});
+
 test('retains requested production access while revoking omitted non-production access', async () => {
   const nonProduction = existingConnection({
     id: 'connection-non-production',
@@ -1288,14 +1329,8 @@ for (const isActive of [false, true]) {
   });
 }
 
-test('keeps apply strict but skips malformed legacy rows during revocation', async () => {
-  const warnings: unknown[][] = [];
-  const logger = {
-    debug: () => undefined,
-    warn: (...args: unknown[]) => warnings.push(args),
-  } as unknown as FastifyBaseLogger;
+test('fails closed on malformed legacy rows during revocation', async () => {
   const { service } = createService({
-    logger,
     connections: [
       existingConnection({ id: 'valid', serviceId: 'service-a' }),
       existingConnection({
@@ -1320,32 +1355,13 @@ test('keeps apply strict but skips malformed legacy rows during revocation', asy
     service.buildIntegrationAllowedServices('integration-a', 'dev', 'approved'),
     /does not contain a valid scope list/
   );
-
-  const response =
-    await service.buildCompleteIntegrationAllowedServicesForRevocation(
+  await assert.rejects(
+    service.buildCompleteIntegrationAllowedServicesForRevocation(
       'integration-a',
       'revoking'
-    );
-
-  assert.deepEqual(response, {
-    integrationId: 'integration-a',
-    clientId: 'oauth-client-a',
-    submissionId: 'submission-200-b',
-    resourceServers: [
-      {
-        id: 'provider-a',
-        environment: 'dev',
-        services: [{ name: 'service-a', scopes: ['read'], version: '1.0.0' }],
-      },
-    ],
-  });
-  assert.equal(warnings.length, 1);
-  const warning = warnings[0][0] as {
-    connectionId: string;
-    serviceId: string;
-  };
-  assert.equal(warning.connectionId, 'malformed');
-  assert.equal(warning.serviceId, 'service-b');
+    ),
+    /does not contain a valid scope list/
+  );
 });
 
 test('fails closed when one integration resolves to multiple OAuth clients', async () => {
@@ -1358,6 +1374,7 @@ test('fails closed when one integration resolves to multiple OAuth clients', asy
       existingConnection({
         id: 'connection-2',
         serviceId: 'service-b',
+        environment: 'prod',
         requesterDetails: {
           ...existingConnection().requesterDetails,
           client: {
@@ -1370,8 +1387,8 @@ test('fails closed when one integration resolves to multiple OAuth clients', asy
   });
 
   await assert.rejects(
-    service.buildIntegrationAllowedServices('integration-a', 'dev', 'approved'),
-    /connections for more than one integration or OAuth client/
+    service.buildCompleteIntegrationAllowedServices('integration-a'),
+    /connections for more than one integration or OAuth client across environments 'dev', 'prod'/
   );
 });
 

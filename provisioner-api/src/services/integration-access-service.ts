@@ -228,6 +228,11 @@ export class IntegrationAccessService {
           connection.serviceId,
           'Service ID for omitted connection ' + connectionId
         );
+        if (!connection.isApproved && connection.isActive) {
+          throw new ConflictError(
+            `Cannot remove omitted connection '${connectionId}' for service '${serviceId}' while it is active and awaiting approval`
+          );
+        }
         return connection.isApproved
           ? {
               connection,
@@ -403,8 +408,9 @@ export class IntegrationAccessService {
 
   /**
    * Builds the complete approved state after one connection is revoked.
-   * The member API may still return that connection while handling its delete,
-   * and unrelated malformed legacy rows must not block the revocation callback.
+   * The member API may still return that connection while handling its delete.
+   * Every remaining connection must be valid because omitting one from this
+   * authoritative snapshot would revoke its access at the partner.
    */
   async buildCompleteIntegrationAllowedServicesForRevocation(
     integrationId: string,
@@ -415,7 +421,6 @@ export class IntegrationAccessService {
       undefined,
       'approved',
       {
-        skipMalformedConnections: true,
         excludeConnectionIds: [
           requireNonBlank(connectionId, 'Revoking connection ID'),
         ],
@@ -428,7 +433,6 @@ export class IntegrationAccessService {
     environment: string | undefined,
     status: 'approved' | 'pending',
     options: {
-      skipMalformedConnections?: boolean;
       excludeConnectionIds?: string[];
     }
   ): Promise<TIntegrationAccessRequest> {
@@ -440,8 +444,6 @@ export class IntegrationAccessService {
       environment === undefined
         ? undefined
         : requireNonBlank(environment, 'Environment');
-    const environmentContext = normalizedEnvironment || 'all environments';
-
     const subsystems = await this.api.listCatalogSubsystems({
       integrationClientId: normalizedIntegrationId,
     });
@@ -490,6 +492,10 @@ export class IntegrationAccessService {
             normalizedIntegrationId
       )
       .sort(compareConnections);
+    const connectionLocation = describeConnectionLocation(
+      normalizedEnvironment,
+      integrationConnections
+    );
 
     if (integrationConnections.length === 0) {
       // Partner clients query each configured environment in turn. Once the
@@ -506,7 +512,7 @@ export class IntegrationAccessService {
         {
           subsystemId: subsystem.clientId,
           integrationId: normalizedIntegrationId,
-          environment: environmentContext,
+          location: connectionLocation,
         },
         this.logger
       );
@@ -529,27 +535,13 @@ export class IntegrationAccessService {
     }
 
     const metadataConnections = integrationConnections.filter((connection) => {
-      try {
-        const clientId = connection.requesterDetails?.client?.clientId;
-        if (typeof clientId !== 'string' || clientId.trim().length === 0) {
-          throw new ConflictError(
-            `Connection '${connection.serviceId}' does not identify an OAuth client`
-          );
-        }
-        return true;
-      } catch (err) {
-        if (
-          !options.skipMalformedConnections ||
-          !isMalformedConnectionError(err)
-        ) {
-          throw err;
-        }
-        this.logger?.warn(
-          { err, connectionId: connection.id, serviceId: connection.serviceId },
-          'Skipping malformed integration connection during revocation'
+      const clientId = connection.requesterDetails?.client?.clientId;
+      if (typeof clientId !== 'string' || clientId.trim().length === 0) {
+        throw new ConflictError(
+          `Connection '${connection.serviceId}' does not identify an OAuth client`
         );
-        return false;
       }
+      return true;
     });
 
     const authoritative = selectAuthoritativeClientConnections(
@@ -557,13 +549,13 @@ export class IntegrationAccessService {
       {
         subsystemId: subsystem.clientId,
         integrationId: normalizedIntegrationId,
-        environment: environmentContext,
+        location: connectionLocation,
       },
       this.logger
     );
     if (!authoritative) {
       throw new ConflictError(
-        `Integration ${normalizedIntegrationId} has no usable OAuth client in ${environmentContext}`
+        `Integration ${normalizedIntegrationId} has no usable OAuth client ${connectionLocation}`
       );
     }
     const selectedConnections = requireUniqueServiceConnections(
@@ -571,7 +563,7 @@ export class IntegrationAccessService {
       {
         subsystemId: subsystem.clientId,
         integrationId: normalizedIntegrationId,
-        environment: environmentContext,
+        location: connectionLocation,
       }
     );
 
@@ -596,96 +588,83 @@ export class IntegrationAccessService {
     >();
 
     for (const connection of allowedConnections) {
-      try {
-        const serviceId = requireNonBlank(
-          connection.serviceId,
-          'Connection service ID'
-        );
-        const service = await this.api.getOASService(serviceId);
-        if (service.name !== serviceId) {
-          throw new BadRequestError(
-            `Catalog lookup for service '${serviceId}' returned '${service.name}'`
-          );
-        }
-        const connectionEnvironment = requireNonBlank(
-          connection.environment,
-          `Connection environment for service '${serviceId}'`
-        );
-        if (
-          normalizedEnvironment !== undefined &&
-          connectionEnvironment !== normalizedEnvironment
-        ) {
-          throw new BadRequestError(
-            `Connection service '${serviceId}' environment '${connectionEnvironment}' does not match requested environment '${normalizedEnvironment}'`
-          );
-        }
-        if (service.environment !== connectionEnvironment) {
-          throw new BadRequestError(
-            `Connection service '${serviceId}' environment '${service.environment}' does not match connection environment '${connectionEnvironment}'`
-          );
-        }
-
-        const subsystemId = requireNonBlank(
-          service.subsystem.clientId,
-          `Provider subsystem for service '${serviceId}'`
-        );
-        const approvedProviderId = connection.requesterDetails?.service?.clientId;
-        if (approvedProviderId && approvedProviderId !== subsystemId) {
-          throw new ConflictError(
-            `Provider for service '${serviceId}' changed after submission; submit updated access for re-approval`
-          );
-        }
-        const resourceServerKey = `${connectionEnvironment}\u0000${subsystemId}`;
-        let resourceServer =
-          resourceServersByEnvironmentAndSubsystem.get(resourceServerKey);
-        if (!resourceServer) {
-          resourceServer = {
-            id: subsystemId,
-            environment: connectionEnvironment,
-            services: new Map(),
-          };
-          resourceServersByEnvironmentAndSubsystem.set(
-            resourceServerKey,
-            resourceServer
-          );
-        }
-
-        if (typeof service.version !== 'string' || !service.version.trim()) {
-          throw new ConflictError(
-            `Catalog version for service '${serviceId}' is missing; submit updated access once the catalog is valid`
-          );
-        }
-        const scopes = normalizeStoredScopes(connection, serviceId);
-        const declaredScopes = new Set(
-          (service.operations || []).flatMap(operation =>
-            (operation.scopes || []).map(scope => scope.name)
-          )
-        );
-        if (scopes.some(scope => !declaredScopes.has(scope))) {
-          throw new ConflictError(
-            `Approved scopes for service '${serviceId}' are no longer declared in the catalog; submit updated access for re-approval`
-          );
-        }
-        const version =
-          connection.requesterDetails?.service?.version || service.version;
-        const existingService = resourceServer.services.get(serviceId);
-        resourceServer.services.set(serviceId, {
-          name: serviceId,
-          scopes: uniqueSorted([...(existingService?.scopes || []), ...scopes]),
-          version,
-        });
-      } catch (err) {
-        if (
-          !options.skipMalformedConnections ||
-          !isMalformedConnectionError(err)
-        ) {
-          throw err;
-        }
-        this.logger?.warn(
-          { err, connectionId: connection.id, serviceId: connection.serviceId },
-          'Skipping malformed integration connection during revocation'
+      const serviceId = requireNonBlank(
+        connection.serviceId,
+        'Connection service ID'
+      );
+      const service = await this.api.getOASService(serviceId);
+      if (service.name !== serviceId) {
+        throw new BadRequestError(
+          `Catalog lookup for service '${serviceId}' returned '${service.name}'`
         );
       }
+      const connectionEnvironment = requireNonBlank(
+        connection.environment,
+        `Connection environment for service '${serviceId}'`
+      );
+      if (
+        normalizedEnvironment !== undefined &&
+        connectionEnvironment !== normalizedEnvironment
+      ) {
+        throw new BadRequestError(
+          `Connection service '${serviceId}' environment '${connectionEnvironment}' does not match requested environment '${normalizedEnvironment}'`
+        );
+      }
+      if (service.environment !== connectionEnvironment) {
+        throw new BadRequestError(
+          `Connection service '${serviceId}' environment '${service.environment}' does not match connection environment '${connectionEnvironment}'`
+        );
+      }
+
+      const subsystemId = requireNonBlank(
+        service.subsystem.clientId,
+        `Provider subsystem for service '${serviceId}'`
+      );
+      const approvedProviderId = connection.requesterDetails?.service?.clientId;
+      if (approvedProviderId && approvedProviderId !== subsystemId) {
+        throw new ConflictError(
+          `Provider for service '${serviceId}' changed after submission; submit updated access for re-approval`
+        );
+      }
+      const resourceServerKey = `${connectionEnvironment}\u0000${subsystemId}`;
+      let resourceServer =
+        resourceServersByEnvironmentAndSubsystem.get(resourceServerKey);
+      if (!resourceServer) {
+        resourceServer = {
+          id: subsystemId,
+          environment: connectionEnvironment,
+          services: new Map(),
+        };
+        resourceServersByEnvironmentAndSubsystem.set(
+          resourceServerKey,
+          resourceServer
+        );
+      }
+
+      if (typeof service.version !== 'string' || !service.version.trim()) {
+        throw new ConflictError(
+          `Catalog version for service '${serviceId}' is missing; submit updated access once the catalog is valid`
+        );
+      }
+      const scopes = normalizeStoredScopes(connection, serviceId);
+      const declaredScopes = new Set(
+        (service.operations || []).flatMap(operation =>
+          (operation.scopes || []).map(scope => scope.name)
+        )
+      );
+      if (scopes.some(scope => !declaredScopes.has(scope))) {
+        throw new ConflictError(
+          `Approved scopes for service '${serviceId}' are no longer declared in the catalog; submit updated access for re-approval`
+        );
+      }
+      const version =
+        connection.requesterDetails?.service?.version || service.version;
+      const existingService = resourceServer.services.get(serviceId);
+      resourceServer.services.set(serviceId, {
+        name: serviceId,
+        scopes: uniqueSorted([...(existingService?.scopes || []), ...scopes]),
+        version,
+      });
     }
 
     const resourceServers: TResourceServerAccess[] = Array.from(
@@ -863,7 +842,7 @@ function validateRequestedService(
 interface ConnectionSelectionContext {
   subsystemId: string;
   integrationId: string;
-  environment: string;
+  location: string;
 }
 
 interface AuthoritativeClientConnections {
@@ -887,7 +866,11 @@ function enforceRequestClientIdentity(
   );
   const authoritative = selectAuthoritativeClientConnections(
     candidates,
-    { subsystemId: subsystem.clientId, integrationId, environment },
+    {
+      subsystemId: subsystem.clientId,
+      integrationId,
+      location: `in environment '${environment}'`,
+    },
     logger
   );
   if (
@@ -915,7 +898,7 @@ function selectAuthoritativeClientConnections(
       logger?.warn(
         {
           subsystemId: context.subsystemId,
-          environment: context.environment,
+          location: context.location,
           connectionId: connection.id,
           serviceId: connection.serviceId,
         },
@@ -937,7 +920,7 @@ function selectAuthoritativeClientConnections(
 
   if (groups.size > 1) {
     throw new ConflictError(
-      `Subsystem '${context.subsystemId}' has connections for more than one integration or OAuth client in environment '${context.environment}'`
+      `Subsystem '${context.subsystemId}' has connections for more than one integration or OAuth client ${context.location}`
     );
   }
   return groups.values().next().value;
@@ -957,7 +940,7 @@ function requireUniqueServiceConnections(
     .map(([serviceId, candidates]) => {
       if (candidates.length > 1) {
         throw new ConflictError(
-          `More than one connection exists for subsystem '${context.subsystemId}', integration '${context.integrationId}', service '${serviceId}', and environment '${context.environment}'`
+          `More than one connection exists for subsystem '${context.subsystemId}', integration '${context.integrationId}', service '${serviceId}' ${context.location}`
         );
       }
       return candidates[0];
@@ -1130,15 +1113,26 @@ function normalizeStoredScopes(
   return uniqueSorted(normalized);
 }
 
-function isMalformedConnectionError(error: unknown): boolean {
-  return error instanceof BadRequestError || error instanceof ConflictError;
-}
-
 function requireNonBlank(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new BadRequestError(`${label} must not be blank`);
   }
   return value.trim();
+}
+
+function describeConnectionLocation(
+  environment: string | undefined,
+  connections: ConnectionRequest[]
+): string {
+  if (environment) return `in environment '${environment}'`;
+  const environments = uniqueSorted(
+    connections
+      .map((connection) => connection.environment?.trim())
+      .filter((value): value is string => Boolean(value))
+  );
+  return environments.length > 0
+    ? `across environments ${environments.map((value) => `'${value}'`).join(', ')}`
+    : 'across all environments';
 }
 
 function uniqueSorted(values: string[]): string[] {
