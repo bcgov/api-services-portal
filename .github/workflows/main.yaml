@@ -12,6 +12,9 @@ env:
 permissions:
   contents: read
 
+permissions:
+  contents: read
+
 jobs:
   release-on-push:
     runs-on: ubuntu-latest
