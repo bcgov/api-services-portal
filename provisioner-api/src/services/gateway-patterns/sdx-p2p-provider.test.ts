@@ -139,3 +139,46 @@ test('emits current trust verification and mTLS ACL plugin fields', () => {
   assert.deepEqual(mtlsAclPlugin.config.allow, ['rg0.dev.servers.sdx']);
   assert.equal(mtlsAclPlugin.config.certificate_header_name, undefined);
 });
+
+test('emits trust-kms configuration for the registered organization keyset', () => {
+  const pattern = new SDXP2PProviderPattern({} as never);
+  const resources = pattern.eval(
+    {
+      connId: '11',
+      clientId: 'TEST.CLIENT',
+      serviceId: 'TEST.SERVICE.v1',
+      useSni: 'true',
+      upgrades: { counterSign: {} },
+    } as never,
+    {
+      upstreamUrl: 'https://upstream.example',
+      client: { clientId: 'TEST.CLIENT' },
+      service: {
+        name: 'TEST.SERVICE.v1',
+        subsystem: {
+          gateway: { id: 'test-gateway' },
+          member: { memberClass: 'MIN', memberId: 'HLTH' },
+        },
+      },
+      clientRG: { host: 'rg0.dev.servers.sdx' },
+      serviceRG: {
+        name: 'provider-runtime',
+        environment: 'dev',
+        host: 'share0.dev.servers.sdx',
+      },
+    } as never
+  );
+  const counterSign = resources[0].plugins.find(
+    (plugin: { name: string }) => plugin.name === 'trust-kms'
+  );
+
+  assert.deepEqual(counterSign.config, {
+    direction: 'response',
+    operation: 'sign',
+    signature_header_key: 'X-Edge-Token',
+    signature_algorithm: 'ECDSA_SHA_512',
+    backend: 'local',
+    keyset_name: 'sdx.org.min.hlth.dev',
+  });
+  assert.equal('key_id' in counterSign.config, false);
+});
