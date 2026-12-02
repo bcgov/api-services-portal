@@ -1,5 +1,8 @@
 import type { GatewayAdminService } from '../gateway-admin-service.js';
-import { requireOrganizationSigning } from './org-signing.js';
+import {
+  organizationKeySetName,
+  requireOrganizationSigning,
+} from './org-signing.js';
 import { FastifyBaseLogger } from 'fastify/types/logger.js';
 import type {
   RuntimeGroup,
@@ -196,8 +199,15 @@ export class SDXP2PProviderPattern implements PatternProcessor {
       `Service '${inputs.serviceId}' does not have an upstreamUrl configured nor was it passed in as an input parameter.`
     );
 
-    if (ctx?.action !== 'delete' && Object.prototype.hasOwnProperty.call(inputs.upgrades || {}, 'counterSign')) {
-      await requireOrganizationSigning(this.gatewayAdmin, service.subsystem.member, serviceRG as RuntimeGroup);
+    if (
+      ctx?.action !== 'delete' &&
+      Object.prototype.hasOwnProperty.call(inputs.upgrades || {}, 'counterSign')
+    ) {
+      await requireOrganizationSigning(
+        this.gatewayAdmin,
+        service.subsystem.member,
+        serviceRG as RuntimeGroup
+      );
     }
 
     return {
@@ -398,9 +408,7 @@ function upgradeToTrustVerify(tags: string[], data: SDXP2PProviderPatternData) {
     config: {
       direction: 'request',
       signature_header_key: 'X-Edge-Token',
-      allowed_jwks_uri_prefix: [
-        edgeJwksUriPrefix(data.serviceRG.environment!),
-      ],
+      allowed_jwks_uri_prefix: [edgeJwksUriPrefix(data.serviceRG.environment!)],
       manifest_type: 'signature-only',
       iss_key_grace_period: 300,
     },
@@ -434,12 +442,12 @@ function upgradeToTrustKMS(
   inputs: SDXP2PProviderPatternConfig
 ) {
   const member = data.service.subsystem.member;
-  const memberText = `${member.memberClass}.${member.memberId}`.toLowerCase();
 
-  const key_id = `urn:ca:bc:sdx:org:${memberText}:${data.serviceRG.environment}:0`;
+  const keySetName = organizationKeySetName(
+    member,
+    data.serviceRG.environment!
+  );
 
-  // Org KMS keys keep a fixed :0 kid; random-kid rotation applies to edge
-  // signing keys (trust-sign / token-exchange), not trust-kms.
   return {
     name: 'trust-kms',
     tags: tags,
@@ -449,7 +457,8 @@ function upgradeToTrustKMS(
       signature_header_key: 'X-Edge-Token',
       signature_algorithm:
         inputs.upgrades.counterSign?.signatureAlgorithm || 'ECDSA_SHA_512',
-      key_id,
+      backend: 'local',
+      keyset_name: keySetName,
     },
   };
 }

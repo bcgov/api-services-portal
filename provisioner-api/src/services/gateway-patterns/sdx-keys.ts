@@ -122,7 +122,7 @@ export interface PatternInjectContext {
  * `delete`), the pattern defaults to `add`: a kid `{urn}:{8-hex}` is published
  * after reading the current keyset. Org and subsystem callers that omit `operation`
  * still publish a single `:0` key (or index-based kids from `certificatePem[]`)
- * because `trust-kms` still pins `:0`. Explicit `operation` fetches the current
+ * for backwards-compatible key identifiers. Explicit `operation` fetches the current
  * keyset and emits the complete desired state.
  */
 export class SDXKeysPattern implements PatternProcessor {
@@ -304,7 +304,9 @@ export class SDXKeysPattern implements PatternProcessor {
     const keySetName = profile.keySetName;
 
     const keys = data.desiredKeys
-      ? data.desiredKeys.map((key) => desiredKeyDocument(key, keySetName, tags, profile))
+      ? data.desiredKeys.map((key) =>
+          desiredKeyDocument(key, keySetName, tags, profile)
+        )
       : legacyKeyDocuments(data, keySetName, tags, profile);
 
     const operatorEdgeUrl = getRequiredEnvUrl(
