@@ -76,10 +76,11 @@ Routes are served under the OpenAPI server prefix `/ds/api/sdxpro/v1`:
 - `GET  /ds/api/sdxpro/v1/subsystems/{id}/allowed-services`
 - `POST /ds/api/sdxpro/v1/subsystems/{id}/access-requests`
   - declares the `provisionAllowedServices` callback (`PUT` to the partner)
+  - `clientId` identifies one OAuth client for the integration across every environment; mixed client IDs are rejected with `409 Conflict`
 
 ### R1 access migration prerequisite
 
-Before enabling the R1 integration-access callback, complete the APS-4992 audit and migration of legacy connection records so every `requesterDetails` object has an explicit `scopes` array. Submission and normal apply paths intentionally fail closed when scope data is missing or malformed. Delete/revocation remains available and skips malformed legacy rows with a structured warning so stale access can still be removed.
+Before enabling the R1 integration-access callback, complete the APS-4992 audit and migration of legacy connection records so every `requesterDetails` object has an explicit `scopes` array. Submission, apply, and revocation callback paths intentionally fail closed when scope data is missing or malformed. Complete this migration before enabling callbacks so an invalid legacy row cannot produce an incomplete authoritative snapshot and unintentionally revoke access.
 
 After APS-4992 is deployed, backfill the Kong consumer identity before enabling strict token matching:
 
@@ -233,7 +234,7 @@ The partner OpenAPI document is produced by `npm run spec`; use
 `npm run spec -- --internal` for the Portal contract. Offline spec generation
 uses example authentication configuration and never starts a listener.
 
-CSS receives `PUT /requests/{integrationId}/sdx-allowed-access` with the approved
+CSS receives `PUT /requests/{integrationId}/p2p-allowed-access` with the approved
 grant payload. Non-2xx and transport failures map to 502; this change adds no
 callback retries. Confirm replacement/idempotency and retry semantics with CSS.
 
@@ -325,3 +326,8 @@ helm template provisioner-check /path/to/generic-api.tgz \
   --set podSecurityContext.fsGroup=10001 \
   --set securityContext.runAsUser=10001
 ```
+
+R1 environments require `client_runtime_override` (for example `MIN.CITZ.pzgw`).
+Both consumer and provider defaults use this identity, and R1 rejects mismatched
+values. Configure it in the deployed `ENVIRONMENTS_CONFIG_FILE` before upgrading;
+existing R1 connections with a different override must be reviewed and updated.

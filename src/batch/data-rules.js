@@ -595,12 +595,16 @@ const metadata = {
       'requesterDetails',
       'clientResources',
       'serviceResources',
+      'proposedConfiguration',
+      'lifecycleIntent',
       'provisionerStatus',
     ],
     transformations: {
       requesterDetails: { name: 'toString' },
       clientResources: { name: 'toString' },
       serviceResources: { name: 'toString' },
+      proposedConfiguration: { name: 'toString' },
+      lifecycleIntent: { name: 'toString' },
       provisionerStatus: { name: 'toString' },
     },
     example: {
@@ -618,10 +622,27 @@ const metadata = {
   ProvisionerStatus: {
     transient: true,
     refKey: 'name',
-    sync: ['message', 'status', 'endpoint', 'spec'],
+    sync: [
+      'message',
+      'status',
+      'operation',
+      'operationId',
+      'endpoint',
+      'spec',
+    ],
     transformations: {},
     validations: {
-      status: { type: 'enum', values: ['pending', 'provisioned', 'failed'] },
+      status: {
+        type: 'enum',
+        values: [
+          'pending',
+          'provisioned',
+          'deprovisioning',
+          'deprovisioned',
+          'failed',
+        ],
+      },
+      operation: { type: 'enum', values: ['provision', 'deprovision'] },
     },
   },
   Product: {

@@ -19,7 +19,7 @@ test('CSS receives allowed-services PUT with encoded integration identity and is
   const service = new CommonSsoService(client);
   for (const env of ['dev', 'test']) await service.provisionAllowedServices(grant(env));
   assert.deepEqual(calls, ['dev', 'test'].map(env => ({
-    path: 'requests/integration%2F42/sdx-allowed-access', body: grant(env),
+    path: 'requests/integration%2F42/p2p-allowed-access', body: grant(env),
   })));
 });
 

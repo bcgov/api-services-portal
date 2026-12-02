@@ -6,10 +6,7 @@ import type {
   TResourceResult,
 } from '../schemas/resources.js';
 import { FastifyBaseLogger } from 'fastify/types/logger.js';
-import type {
-  Activity,
-  ProvisionerStatus,
-} from '../clients/feed/types.js';
+import type { Activity, ProvisionerStatus } from '../clients/feed/types.js';
 import { v4 as uuidv4 } from 'uuid';
 import { InternalError } from '../errors/api-errors.js';
 import type { PolicyRequesterDetails } from '../services/policy-service.js';
@@ -34,18 +31,32 @@ export class ConnectionsController {
       await this.updateProvisionerStatus(
         connectionRequest,
         'pending',
+        'provision',
         'Provisioning started.'
+      );
+    } else if (action === 'delete') {
+      await this.updateProvisionerStatus(
+        connectionRequest,
+        'deprovisioning',
+        'deprovision',
+        'Deprovisioning started.'
       );
     }
 
     let response: TConnectionChangeResponse;
     try {
-      const resourceSets = await this.services.patternsEvaluator.buildResourcesUsingConnectionRequest(
-        id,
-        action,
-        service,
-        connectionRequest
-      );
+      const {
+        operationId: _operationId,
+        lifecycleAction: _lifecycleAction,
+        ...policyConnectionRequest
+      } = connectionRequest;
+      const resourceSets =
+        await this.services.patternsEvaluator.buildResourcesUsingConnectionRequest(
+          id,
+          action,
+          service,
+          policyConnectionRequest
+        );
 
       const results: TResourceResult[] = [];
 
@@ -98,9 +109,7 @@ export class ConnectionsController {
         'Error processing connection request change'
       );
       if (action !== 'diff' && action !== 'preview') {
-        if (action === 'apply') {
-          await this.updateFailedStatusAfterException(connectionRequest);
-        }
+        await this.updateFailedStatusAfterException(connectionRequest, action);
         await this.logActivity(
           action,
           connectionRequest,
@@ -126,6 +135,7 @@ export class ConnectionsController {
         await this.updateProvisionerStatus(
           connectionRequest,
           'failed',
+          'provision',
           `Provisioning failed for ${unsuccessful} provider batch${
             unsuccessful === 1 ? '' : 'es'
           }${providers ? `: ${providers}` : ''}.`
@@ -134,10 +144,36 @@ export class ConnectionsController {
         await this.updateProvisionerStatus(
           connectionRequest,
           'provisioned',
+          'provision',
           `Provisioned ${response.applied} provider batch${
             response.applied === 1 ? '' : 'es'
           } successfully.`,
           this.collectProvisionerInformation(response.results)
+        );
+      }
+    } else if (action === 'delete') {
+      const unsuccessful = response.failed + response.skipped;
+      if (unsuccessful > 0) {
+        const providers = response.results
+          .filter((result) => result.status !== 'applied')
+          .map((result) => result.provider)
+          .join(', ');
+        await this.updateProvisionerStatus(
+          connectionRequest,
+          'failed',
+          'deprovision',
+          `Deprovisioning failed for ${unsuccessful} provider batch${
+            unsuccessful === 1 ? '' : 'es'
+          }${providers ? `: ${providers}` : ''}.`
+        );
+      } else {
+        await this.updateProvisionerStatus(
+          connectionRequest,
+          'deprovisioned',
+          'deprovision',
+          `Deprovisioned ${response.applied} provider batch${
+            response.applied === 1 ? '' : 'es'
+          } successfully.`
         );
       }
     }
@@ -148,6 +184,7 @@ export class ConnectionsController {
   private async updateProvisionerStatus(
     connectionRequest: TConnectionChangeRequest,
     status: ProvisionerStatus['status'],
+    operation: NonNullable<ProvisionerStatus['operation']>,
     message: string,
     information?: Record<string, unknown>
   ): Promise<void> {
@@ -155,6 +192,8 @@ export class ConnectionsController {
       connectionRequest.clientId,
       connectionRequest.serviceId,
       status,
+      operation,
+      connectionRequest.operationId,
       message,
       information
     );
@@ -176,13 +215,17 @@ export class ConnectionsController {
   }
 
   private async updateFailedStatusAfterException(
-    connectionRequest: TConnectionChangeRequest
+    connectionRequest: TConnectionChangeRequest,
+    action: 'apply' | 'delete'
   ): Promise<void> {
     try {
+      const deprovisioning = action === 'delete';
       await this.updateProvisionerStatus(
         connectionRequest,
         'failed',
-        'Provisioning failed unexpectedly. See provisioner logs for details.'
+        deprovisioning ? 'deprovision' : 'provision',
+        (deprovisioning ? 'Deprovisioning' : 'Provisioning') +
+          ' failed unexpectedly. See provisioner logs for details.'
       );
     } catch (statusError) {
       this.logger?.error(
@@ -197,10 +240,12 @@ export class ConnectionsController {
     serviceId: string,
     policyVersion: string
   ): Promise<TConnectionDefaultsResponse> {
-    const subsystem =
-      await this.services.sdxMember.api.getCatalogSubsystem(clientId);
-    const service =
-      await this.services.sdxMember.getSubsystemService(serviceId);
+    const subsystem = await this.services.sdxMember.api.getCatalogSubsystem(
+      clientId
+    );
+    const service = await this.services.sdxMember.getSubsystemService(
+      serviceId
+    );
 
     const requesterDetails: PolicyRequesterDetails = {
       submissionId: '',
@@ -244,31 +289,40 @@ export class ConnectionsController {
       results,
       error,
     });
+    const failed =
+      Boolean(error) || Boolean(results?.some((r) => r.status === 'failed'));
+    const lifecycleAction = connectionRequest.lifecycleAction;
+    const activityOutcome = failed ? 'failed' : 'succeeded';
+    const activityDescription = lifecycleAction
+      ? `${lifecycleAction} ${activityOutcome}`
+      : action === 'apply'
+      ? 'provisioned'
+      : 'removed';
     const activity: Activity = {
       id: uuidv4(),
       type: 'ConnectionRequest',
       action: 'publish',
-      result:
-        error || results?.some((r) => r.status === 'failed')
-          ? 'failed'
-          : 'success',
+      result: failed ? 'failed' : 'success',
       name: 'N/A',
-      message: `Connection ${connectionRequest.clientId} → ${
-        connectionRequest.serviceId
-      } ${action === 'apply' ? 'provisioned' : 'removed'}`,
+      message: `Connection ${connectionRequest.clientId} → ${connectionRequest.serviceId} ${activityDescription}`,
       refId: '',
       context: {
         message: 'Connection {client} → {service} {action}',
         params: {
           client: connectionRequest.clientId,
           service: connectionRequest.serviceId,
-          action: action === 'apply' ? 'provisioned' : 'removed',
+          action: activityDescription,
         },
       },
       blob: [
         {
           id: uuidv4(),
           blob: JSON.stringify({
+            lifecycle: {
+              action: lifecycleAction,
+              operationId: connectionRequest.operationId,
+              phase: action,
+            },
             input: connectionRequest,
             output: results || error,
           }),
