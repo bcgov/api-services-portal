@@ -236,7 +236,7 @@ the provider organization.
 Common SSO must have a matching integration/request record and accept:
 
 ```http
-PUT {CSS_BASE_URL}/requests/{integrationId}/sdx-allowed-access
+PUT {CSS_BASE_URL}/requests/{integrationId}/p2p-allowed-access
 Authorization: Bearer <provisioner-to-common-sso-token>
 Content-Type: application/json
 ```
@@ -1274,7 +1274,7 @@ Expected and verified locally: HTTP **200**, with this grant despite
 ```
 
 The callback must contain the same integration, OAuth client, submission ID and
-resource servers at `PUT /requests/sdx-demo-integration/sdx-allowed-access`.
+resource servers at `PUT /requests/sdx-demo-integration/p2p-allowed-access`.
 Compare version `1.0.0`, environment `dev` and scope `demo.read`; a callback from
 another submission or only a pre-approval timestamp is insufficient.
 
@@ -1491,7 +1491,7 @@ and callback as well; a grant can aggregate multiple service requests.
 ### 5.2 Confirm Common SSO received and accepted the callback
 
 Inspect the real Common SSO receiver's request/audit record for
-`PUT /requests/$INTEGRATION_ID/sdx-allowed-access`. Confirm:
+`PUT /requests/$INTEGRATION_ID/p2p-allowed-access`. Confirm:
 
 - its bearer token was issued to the provisioner's authorized callback client;
 - the payload has the right `integrationId`, consumer OAuth `clientId`, submission

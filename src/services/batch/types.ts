@@ -366,6 +366,19 @@ export interface RuntimeGroup {
 }
 
 
+export interface LifecycleActionAvailability {
+  allowed: boolean;
+  requiresConfirmation?: boolean;
+  message?: string;
+}
+
+export interface ConnectionLifecycleActions {
+  activate: LifecycleActionAvailability;
+  deactivate: LifecycleActionAvailability;
+  retry: LifecycleActionAvailability;
+  revoke: LifecycleActionAvailability;
+}
+
 /**
  * @tsoaModel
  * @example {
@@ -388,6 +401,9 @@ export interface ConnectionRequest {
   requesterDetails?: any; // toString
   clientResources?: any; // toString
   serviceResources?: any; // toString
+  proposedConfiguration?: any; // toString
+  lifecycleIntent?: any; // toString
+  lifecycleActions?: ConnectionLifecycleActions;
 }
 
 
@@ -398,7 +414,9 @@ export interface ConnectionRequest {
 export interface ProvisionerStatus {
   name?: string; // Primary Key
   message?: string;
-  status?: "pending" | "provisioned" | "failed";
+  status?: "pending" | "provisioned" | "deprovisioning" | "deprovisioned" | "failed";
+  operation?: "provision" | "deprovision";
+  operationId?: string;
   endpoint?: string;
   spec?: string;
 }

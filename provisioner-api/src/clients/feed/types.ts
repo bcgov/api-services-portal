@@ -9,7 +9,7 @@ export interface Activity {
   message?: string;
   refId?: string;
   gatewayId?: string;
-  blob?: [{ id: string; blob: string }]; // JSON blob stored as string
+  blob?: [{ id: string; type?: 'json' | 'yaml'; blob: string }]; // JSON blob stored as string
   filterKey1?: string;
   filterKey2?: string;
   filterKey3?: string;
@@ -43,7 +43,14 @@ export interface ServiceAccess {
 }
 
 export interface ProvisionerStatus {
-  status: 'pending' | 'provisioned' | 'failed';
+  status:
+    | 'pending'
+    | 'provisioned'
+    | 'deprovisioning'
+    | 'deprovisioned'
+    | 'failed';
+  operation?: 'provision' | 'deprovision';
+  operationId?: string;
   message?: string;
   endpoint?: string;
   spec?: string;
@@ -61,7 +68,18 @@ export interface ConnectionRequest {
   requesterDetails?: any;
   clientResources?: any;
   serviceResources?: any;
+  proposedConfiguration?: any;
+  lifecycleIntent?: any;
   provisionerStatus?: ProvisionerStatus | string;
+}
+
+/** Feed payload for a Portal Task. `ref` is the upsert key. `jsonBlob` is an object on write and parsed on read. */
+export interface TaskFeedRecord {
+  ref: string;
+  title: string;
+  type: string;
+  status: string;
+  jsonBlob: unknown;
 }
 
 export interface ConnectionProvisionerStatusUpdate {

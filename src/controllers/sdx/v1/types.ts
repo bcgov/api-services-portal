@@ -64,12 +64,48 @@ export interface ConnectionRequestInput {
   clientResources?: any;
   /** Managed security settings are read-only on existing SDX.R1.00 connections. */
   serviceResources?: any;
+  proposedConfiguration?: {
+    policyVersion?: string;
+    environment?: string;
+    requesterDetails?: any;
+    clientResources?: any;
+    serviceResources?: any;
+  };
+  lifecycleIntent?: {
+    action: 'activate' | 'deactivate' | 'retry' | 'revoke';
+    operationId: string;
+    phase: 'provision' | 'deprovision' | 'delete';
+    confirmAbandonRevoke?: boolean;
+  };
   provisionerStatus?: {
     message: string;
-    status: 'pending' | 'provisioned' | 'failed';
+    status:
+      | 'pending'
+      | 'provisioned'
+      | 'deprovisioning'
+      | 'deprovisioned'
+      | 'failed';
+    operation?: 'provision' | 'deprovision';
+    operationId?: string;
     endpoint?: string;
     spec?: string;
   };
+}
+
+/**
+ * @tsoaModel
+ *
+ */
+export interface ConnectionApprovalInput {
+  clientId: string;
+  serviceId: string;
+  isApproved: boolean;
+  isActive?: boolean;
+}
+
+export interface ConnectionLifecycleActionInput {
+  action: 'activate' | 'deactivate' | 'retry';
+  confirmAbandonRevoke?: boolean;
 }
 
 export interface ExpressRequest extends Express.Request {}

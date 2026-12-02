@@ -21,6 +21,7 @@ process.env.LOG_LEVEL = 'silent';
 const configDirectory = mkdtempSync(join(tmpdir(), 'css-contract-'));
 const configPath = join(configDirectory, 'environments.json');
 const environmentConfig = {
+  client_runtime_override: 'MIN.CITZ.pzgw',
   client_id: 'fixture-provisioner',
   oauth_token_url: 'https://control.example/token',
   kong_admin_url: 'http://fixture-kong',
@@ -74,7 +75,7 @@ const scopeCatalog: ResourceScopeEntry[] = ['read', 'write'].map((name) => ({
 const connections: ConnectionRequest[] =
   input.initial === 'empty'
     ? []
-    : ['dev', 'test'].map((environment) => ({
+    : (input.initial === 'dev' ? ['dev'] : ['dev', 'test']).map((environment) => ({
         id: `connection-${environment}`,
         clientId: 'consumer',
         environment,
@@ -87,7 +88,7 @@ const connections: ConnectionRequest[] =
           scopes: ['read'],
           client: {
             integrationId: 'integration',
-            clientId: `client-${environment}`,
+            clientId: 'integration-client',
           },
           service: { clientId: 'claims', version: '1.0.0' },
         },
@@ -134,7 +135,8 @@ const mock = createServer(async (req, res) => {
     const path = url.pathname.replace('/sdx/', '');
     if (path === 'catalog/subsystems') {
       send(
-        url.searchParams.get('integrationClientId') === 'integration'
+        input.onboarded !== false &&
+          url.searchParams.get('integrationClientId') === 'integration'
           ? [consumer]
           : []
       );
@@ -292,6 +294,8 @@ try {
         providerId,
         approved,
         active,
+        connectionScopes,
+        provisionerStatus,
         duplicateClient,
         cssStatus: nextCssStatus,
         disconnect,
@@ -310,6 +314,12 @@ try {
       )) {
         if (approved !== undefined) connection.isApproved = approved;
         if (active !== undefined) connection.isActive = active;
+        if (connectionScopes !== undefined) {
+          connection.requesterDetails.scopes = connectionScopes;
+        }
+        if (provisionerStatus !== undefined) {
+          connection.provisionerStatus = provisionerStatus;
+        }
       }
       if (duplicateClient) {
         const source = connections.find((c) => c.serviceId === service)!;

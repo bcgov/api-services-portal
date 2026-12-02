@@ -9,6 +9,7 @@ import { FastifyBaseLogger } from 'fastify/types/logger.js';
 import { Activity } from '../clients/feed/index.js';
 import { v4 as uuidv4 } from 'uuid';
 import { SubsystemEntry } from '../clients/sdx-member/index.js';
+import { subsystemWithOrganization } from '../services/subsystems-service.js';
 
 export interface CreateIntegrationAccessRequestInput {
   integrationId: string;
@@ -52,26 +53,71 @@ export class IntegrationController {
   ): Promise<TNewIntegrationAccessRequestResponse> {
     // get submissionId from the http request header "X-Request-ID" or generate a new one if not present
     const submissionId = `submission-${Date.now()}-${Math.random().toString(36).substring(2, 15)}`;
+    let outcome: 'failed' | 'held for onboarding' | 'processed' = 'failed';
+    try {
+      const registered =
+        await this.services.sdxMember.findSubsystemByIntegrationClientId(
+          input.integrationId
+        );
 
-    const subsystem =
-      await this.services.sdxMember.getSubsystemByIntegrationClientId(
+      if (!registered) {
+        const result = await this.services.cssOnboarding.hold(
+          input.integrationId,
+          submissionId,
+          input.request
+        );
+        outcome = 'held for onboarding';
+        return result;
+      }
+
+      const subsystem = subsystemWithOrganization(
+        registered,
         input.integrationId
       );
 
-    try {
-      const result =
-        await this.services.integrationAccess.submitIntegrationAccessRequest(
-          submissionId,
-          subsystem,
-          input.integrationId,
-          input.request
-        );
+      let result: TNewIntegrationAccessRequestResponse;
+      try {
+        result =
+          await this.services.integrationAccess.submitIntegrationAccessRequest(
+            submissionId,
+            subsystem,
+            input.integrationId,
+            input.request
+          );
+      } catch (err) {
+        await this.logActivity(input, subsystem, undefined, err);
+        throw err;
+      }
+
+      outcome = 'processed';
       await this.logActivity(input, subsystem, result);
       return result;
-    } catch (err) {
-      await this.logActivity(input, subsystem, undefined, err);
-      throw err;
+    } finally {
+      await this.logPersonalActivity(input, submissionId, outcome);
     }
+  }
+
+  async completeIntegrationOnboarding(input: {
+    integrationId: string;
+  }): Promise<TNewIntegrationAccessRequestResponse> {
+    const outcome = await this.services.cssOnboarding.complete(
+      input.integrationId
+    );
+    if (outcome.replayed && outcome.subsystem) {
+      try {
+        await this.logActivity(
+          { integrationId: input.integrationId, request: outcome.request },
+          outcome.subsystem,
+          outcome.response
+        );
+      } catch (err) {
+        this.logger?.error(
+          { err, integrationId: input.integrationId },
+          'Failed to log replayed integration access request'
+        );
+      }
+    }
+    return outcome.response;
   }
 
   private async logActivity(
@@ -106,5 +152,33 @@ export class IntegrationController {
     };
 
     await this.services.activity.publishActivity(activity);
+  }
+
+  private async logPersonalActivity(
+    input: CreateIntegrationAccessRequestInput,
+    submissionId: string,
+    outcome: 'failed' | 'held for onboarding' | 'processed'
+  ): Promise<void> {
+    const { displayName, email } = input.request.requester;
+    await this.services.activity.publishActivity({
+      id: uuidv4(),
+      type: 'IntegrationAccessRequest',
+      action: 'create',
+      result: outcome === 'failed' ? 'failed' : 'success',
+      name: 'Integration access request',
+      message: `Integration access request for ${input.integrationId} ${outcome}`,
+      refId: submissionId,
+      context: {
+        message: 'Integration access request for {client} {action}',
+        params: {
+          actor: displayName.trim() || 'Unknown Actor',
+          client: input.integrationId,
+          action: outcome,
+          submissionId,
+        },
+      },
+      blob: [{ id: uuidv4(), type: 'json', blob: JSON.stringify(input.request) }],
+      filterKey1: `personal:${email.trim().toLowerCase()}`,
+    });
   }
 }
