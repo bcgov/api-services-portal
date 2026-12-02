@@ -6,6 +6,7 @@ import {
   grant,
   run,
   problem,
+  integrationClientId,
 } from './helpers'
 
 describe('Partner discovery and environment access', () => {
@@ -62,13 +63,13 @@ describe('Partner discovery and environment access', () => {
         expect(pending.body.resourceServers).deep.eq(grant(environment))
         expect(beforeApproval.body.resourceServers).deep.eq([])
         expect(approved.body.resourceServers).deep.eq(grant(environment))
-        expect(approved.body.clientId).eq(`client-${environment}`)
+        expect(approved.body.clientId).eq(integrationClientId)
         expect(approved.body.submissionId).eq(submitted.body.submissionId)
         expect(result.callbacks).have.length(2)
         expect(result.callbacks[0].body.resourceServers).deep.eq([])
         expect(result.callbacks[1]).deep.eq({
           method: 'PUT',
-          path: '/requests/integration/sdx-allowed-access',
+          path: '/requests/integration/p2p-allowed-access',
           body: approved.body,
         })
         expect(approved.callback.results).have.length(1)
@@ -80,16 +81,19 @@ describe('Partner discovery and environment access', () => {
     })
   }
 
-  it('keeps both environment identities and callbacks independent in one store', () => {
+  it('sends the complete approved state for both environments in every callback', () => {
     run({
       steps: [
         { url: grantsUrl('dev'), callback: true, environment: 'dev' },
         { url: grantsUrl('test'), callback: true, environment: 'test' },
       ],
     }).then((result) => {
+      const completeGrant = [...grant('dev'), ...grant('test')]
       for (const [index, environment] of ['dev', 'test'].entries()) {
-        expect(result.results[index].body.clientId).eq(`client-${environment}`)
-        expect(result.callbacks[index].body.resourceServers).deep.eq(grant(environment))
+        expect(result.results[index].body.clientId).eq(integrationClientId)
+        expect(result.results[index].body.resourceServers).deep.eq(grant(environment))
+        expect(result.callbacks[index].body.clientId).eq(integrationClientId)
+        expect(result.callbacks[index].body.resourceServers).deep.eq(completeGrant)
       }
     })
   })
@@ -112,7 +116,7 @@ describe('Partner discovery and environment access', () => {
       expect(result.results[0].status).eq(200)
       expect(result.results[1].status).eq(200)
       expect(result.results[1].body).include({
-        integrationId: 'integration', clientId: 'client-dev',
+        integrationId: 'integration', clientId: integrationClientId,
         submissionId: result.results[0].body.submissionId,
       })
       expect(result.results[1].body.resourceServers).deep.eq([])

@@ -28,6 +28,7 @@ describe('Post-submission changes and grant reapproval', () => {
 
   it('pins reviewed version and requires reapproval when resubmitting a new catalog version', () => {
     run({
+      initial: 'dev',
       steps: [
         { mutate: { version: '2.0.0' }, url: grantsUrl(), callback: true },
         { method: 'POST', url: submitUrl, body: submission() },
@@ -49,6 +50,7 @@ describe('Post-submission changes and grant reapproval', () => {
 
   it('removes revoked scopes from CSS grants before adding scopes after approval', () => {
     run({
+      initial: 'dev',
       steps: [
         {
           method: 'POST',
@@ -75,6 +77,7 @@ describe('Post-submission changes and grant reapproval', () => {
   for (const approved of [false, true]) {
     it(`${approved ? 'returns the approved grant' : 'does not grant unapproved access'} while inactive through API and callback`, () => {
       run({
+        initial: 'dev',
         steps: [{ mutate: { approved, active: false }, url: grantsUrl(), callback: true }],
       }).then((result) => {
         const expected = approved ? grant('dev') : []

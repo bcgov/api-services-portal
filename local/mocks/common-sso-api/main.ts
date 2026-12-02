@@ -4,7 +4,7 @@ const PORT = 2026;
 
 async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  const match = url.pathname.match(/^\/requests\/([^/]+)\/sdx-allowed-access$/);
+  const match = url.pathname.match(/^\/requests\/([^/]+)\/p2p-allowed-access$/);
   if (match && req.method === 'PUT') {
     const integrationId = decodeURIComponent(match[1]);
     let payload: unknown;
@@ -16,7 +16,7 @@ async function handler(req: Request): Promise<Response> {
 
     console.log(
       yaml.stringify({
-        request: `PUT /requests/${integrationId}/sdx-allowed-access`,
+        request: `PUT /requests/${integrationId}/p2p-allowed-access`,
         payload,
       })
     );

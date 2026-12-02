@@ -132,7 +132,7 @@ test('partner API documents the callback path implemented by CSS', async () => {
         .provisionAllowedServices;
 
     assert.ok(
-      callbacks['/requests/{$request.params#/integrationId}/sdx-allowed-access']
+      callbacks['/requests/{$request.params#/integrationId}/p2p-allowed-access']
     );
     assert.equal(
       callbacks[

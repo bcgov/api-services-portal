@@ -86,7 +86,7 @@ describe('Partner authentication, upstream errors and OpenAPI contract', () => {
           .provisionAllowedServices
       expect(
         Object.keys(
-          callback['/requests/{$request.params#/integrationId}/sdx-allowed-access'].put
+          callback['/requests/{$request.params#/integrationId}/p2p-allowed-access'].put
             .responses
         )
       ).deep.eq(['2XX'])

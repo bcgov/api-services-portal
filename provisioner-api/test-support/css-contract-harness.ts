@@ -75,7 +75,7 @@ const scopeCatalog: ResourceScopeEntry[] = ['read', 'write'].map((name) => ({
 const connections: ConnectionRequest[] =
   input.initial === 'empty'
     ? []
-    : ['dev', 'test'].map((environment) => ({
+    : (input.initial === 'dev' ? ['dev'] : ['dev', 'test']).map((environment) => ({
         id: `connection-${environment}`,
         clientId: 'consumer',
         environment,
@@ -88,7 +88,7 @@ const connections: ConnectionRequest[] =
           scopes: ['read'],
           client: {
             integrationId: 'integration',
-            clientId: `client-${environment}`,
+            clientId: 'integration-client',
           },
           service: { clientId: 'claims', version: '1.0.0' },
         },
