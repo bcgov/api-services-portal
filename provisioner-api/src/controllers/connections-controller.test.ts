@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import Fastify from 'fastify';
+import type { FastifyBaseLogger } from 'fastify';
 import type { Services } from '../services/index.js';
 import type { TResourceResult } from '../schemas/resources.js';
+import { resourceSchemas } from '../schemas/resources.js';
+import errorHandler from '../plugins/error-handler.js';
+import { registerResourcesRoutes } from '../routes/connections.js';
 import { ConnectionsController } from './connections-controller.js';
 
 const connectionRequest = {
@@ -35,6 +40,8 @@ function setup(
   options: {
     results?: TResourceResult[] | (() => TResourceResult[]);
     provisioningError?: Error;
+    catalogError?: Error;
+    logger?: FastifyBaseLogger;
   } = {}
 ) {
   const statusUpdates: any[] = [];
@@ -43,7 +50,10 @@ function setup(
   const policyRequests: any[] = [];
   const services = {
     sdxMember: {
-      getSubsystemService: async () => service,
+      getSubsystemService: async () => {
+        if (options.catalogError) throw options.catalogError;
+        return service;
+      },
     },
     connectionStatus: {
       update: async (
@@ -98,12 +108,69 @@ function setup(
   } as unknown as Services;
 
   return {
-    controller: new ConnectionsController(services),
+    controller: new ConnectionsController(services, options.logger),
     statusUpdates,
     activity,
     dispatches,
     policyRequests,
   };
+}
+
+for (const action of ['apply', 'preview', 'diff'] as const) {
+  test(`${action} through /connections handles a CSS token rejection during catalog lookup`, async (t) => {
+    const app = Fastify();
+    t.after(() => app.close());
+    const logError = t.mock.method(app.log, 'error');
+    const catalogError = Object.assign(new Error('CSS token request rejected'), {
+      statusCode: 401,
+      code: 'invalid_client',
+    });
+    const { controller, statusUpdates, activity, dispatches } = setup({
+      catalogError,
+      logger: app.log,
+    });
+    app.decorate('controllers', { connections: controller });
+    for (const schema of resourceSchemas) app.addSchema(schema);
+    await app.register(errorHandler);
+    await app.register(registerResourcesRoutes, { prefix: '/v1' });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/v1/connections/connection-1?action=${action}`,
+      payload: connectionRequest,
+    });
+
+    assert.deepEqual(activity, []);
+    assert.deepEqual(dispatches, []);
+    if (action === 'apply') {
+      assert.equal(response.statusCode, 500);
+      assert.equal(response.json().code, 'INTERNAL_ERROR');
+      assert.deepEqual(statusUpdates, [
+        {
+          clientId: connectionRequest.clientId,
+          serviceId: connectionRequest.serviceId,
+          operationId: connectionRequest.operationId,
+          status: 'failed',
+          operation: 'provision',
+          message:
+            'Provisioning failed during the SDX Member catalog lookup. See provisioner logs for details.',
+        },
+      ]);
+      assert.ok(
+        logError.mock.calls.some(({ arguments: args }) => {
+          const [context, message] = args as unknown[];
+          return (
+            message === 'SDX Member catalog lookup failed' &&
+            (context as { err: unknown }).err === catalogError
+          );
+        })
+      );
+    } else {
+      assert.equal(response.statusCode, 401);
+      assert.equal(response.json().code, 'invalid_client');
+      assert.deepEqual(statusUpdates, []);
+    }
+  });
 }
 
 test('apply writes pending and provisioned statuses', async () => {

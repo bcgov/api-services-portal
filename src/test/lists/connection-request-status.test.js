@@ -346,7 +346,8 @@ describe('ConnectionRequest provisioner callbacks', () => {
         operationId: 'operation-1',
         message:
           'Provisioning could not start because the provisioner could not be reached. Retry the operation.',
-      })
+      }),
+      { requireInitialStatus: true }
     );
     expect(recordActivityWithBlob).toHaveBeenCalledWith(
       expect.any(Object),

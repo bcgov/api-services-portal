@@ -50,12 +50,15 @@ async function compareAndSet(
  * Atomically replaces a connection status only while the operation that
  * produced it is still current. A null result means the configured adapter
  * cannot provide compare-and-set and the caller should use its normal update.
+ * A dispatch failure can require the original status so a provisioner callback
+ * takes precedence even when it belongs to the same operation.
  */
 export async function updateConnectionProvisionerStatus(
   adapter: any,
   connectionId: string,
   initialStatus: string,
-  nextStatus: string
+  nextStatus: string,
+  { requireInitialStatus = false } = {}
 ): Promise<BatchResult | null> {
   if (
     !adapter ||
@@ -85,7 +88,10 @@ export async function updateConnectionProvisionerStatus(
         };
       }
 
-      if (expectedStatus === nextStatus) {
+      if (
+        expectedStatus === nextStatus ||
+        (requireInitialStatus && expectedStatus !== initialStatus)
+      ) {
         return {
           status: 200,
           result: 'no-change',

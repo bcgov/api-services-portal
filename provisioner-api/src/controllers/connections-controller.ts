@@ -23,9 +23,32 @@ export class ConnectionsController {
     connectionRequest: TConnectionChangeRequest,
     action: 'preview' | 'apply' | 'diff' | 'delete'
   ): Promise<TConnectionChangeResponse> {
-    const service = await this.services.sdxMember.getSubsystemService(
-      connectionRequest.serviceId
-    );
+    let service;
+    try {
+      service = await this.services.sdxMember.getSubsystemService(
+        connectionRequest.serviceId
+      );
+    } catch (err) {
+      if (action !== 'apply') throw err;
+
+      const message =
+        'Provisioning failed during the SDX Member catalog lookup. See provisioner logs for details.';
+      this.logger?.error(
+        {
+          err,
+          clientId: connectionRequest.clientId,
+          serviceId: connectionRequest.serviceId,
+          operationId: connectionRequest.operationId,
+        },
+        'SDX Member catalog lookup failed'
+      );
+      await this.updateFailedStatusAfterException(
+        connectionRequest,
+        action,
+        message
+      );
+      throw new InternalError(message);
+    }
 
     if (action === 'apply') {
       await this.updateProvisionerStatus(
@@ -216,7 +239,9 @@ export class ConnectionsController {
 
   private async updateFailedStatusAfterException(
     connectionRequest: TConnectionChangeRequest,
-    action: 'apply' | 'delete'
+    action: 'apply' | 'delete',
+    message = (action === 'delete' ? 'Deprovisioning' : 'Provisioning') +
+      ' failed unexpectedly. See provisioner logs for details.'
   ): Promise<void> {
     try {
       const deprovisioning = action === 'delete';
@@ -224,8 +249,7 @@ export class ConnectionsController {
         connectionRequest,
         'failed',
         deprovisioning ? 'deprovision' : 'provision',
-        (deprovisioning ? 'Deprovisioning' : 'Provisioning') +
-          ' failed unexpectedly. See provisioner logs for details.'
+        message
       );
     } catch (statusError) {
       this.logger?.error(
