@@ -37,9 +37,11 @@ jobs:
         id: set-deploy-id
 
       - name: Install oc
-        uses: redhat-actions/oc-installer@v1
-        with:
-          version: '4.6'
+        run: |
+          curl -L https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/openshift-client-linux.tar.gz -o /tmp/openshift-client-linux.tar.gz
+          tar -xzf /tmp/openshift-client-linux.tar.gz -C /tmp oc
+          sudo install /tmp/oc /usr/local/bin/oc
+          oc version --client
 
       - name: Authenticate to silver and set context
         env:
