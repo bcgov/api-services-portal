@@ -105,6 +105,29 @@ describe('connection provisioner status ordering', () => {
     expect(listAdapter.findById).toHaveBeenCalledWith('connection-1');
   });
 
+  it('preserves a provisioner failure when the dispatch fallback races it', async () => {
+    const { adapter, query } = knexAdapter({
+      update: jest.fn().mockResolvedValue(0),
+      findById: jest.fn().mockResolvedValue({
+        provisionerStatus: status('operation-1', 'failed'),
+      }),
+    });
+
+    await expect(
+      updateConnectionProvisionerStatus(
+        adapter,
+        'connection-1',
+        status('operation-1'),
+        JSON.stringify({
+          ...JSON.parse(status('operation-1', 'failed')),
+          message: 'Dispatch failed',
+        }),
+        { requireInitialStatus: true }
+      )
+    ).resolves.toEqual({ status: 200, result: 'no-change', id: 'connection-1' });
+    expect(query.update).toHaveBeenCalledTimes(1);
+  });
+
   it('returns not-found when the connection is deleted during the update', async () => {
     const { adapter } = knexAdapter({
       update: jest.fn().mockResolvedValue(0),

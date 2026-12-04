@@ -504,13 +504,15 @@ module.exports = {
             lifecycleContext.keystoneAdapter,
             updatedItem.id,
             startedStatus,
-            provisionerDispatchFailureStatus(startedStatus)
+            provisionerDispatchFailureStatus(startedStatus),
+            { requireInitialStatus: true }
           );
           if (!result || result.status >= 400) {
             throw new Error(
               'Unable to persist the failed provisioner dispatch status.'
             );
           }
+          if (result.result === 'no-change') return;
           const action =
             lifecycleIntent.action ||
             (updatedItem.isActive ? 'activate' : 'deactivate');
