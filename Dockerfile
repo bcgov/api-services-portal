@@ -16,9 +16,7 @@ RUN npm install --legacy-peer-deps
 
 COPY src ./
 
-ENV COOKIE_SECRET=change_me
-
-RUN npm run build
+RUN COOKIE_SECRET=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))') npm run build
 
 # Create the /.npm directory and grant access to group 0 to allow npm v9 to work
 # See: https://docs.openshift.com/container-platform/4.11/openshift_images/create-images.html#use-uid_create-images
