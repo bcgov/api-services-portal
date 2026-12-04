@@ -39,3 +39,8 @@ export interface OrgNamespace {
   permRuntimeGroup?: string;
   updatedAt: number;
 }
+
+export interface RuntimeGroupNamespace {
+  name: string;
+  permDomains: string[];
+}

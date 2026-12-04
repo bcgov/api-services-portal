@@ -1,15 +1,15 @@
 import { strict as assert } from 'assert';
 import { Logger } from '../../logger';
 import { KeycloakGroupService } from '../keycloak';
-import { OrgNamespace } from './types';
+import { OrgNamespace, RuntimeGroupNamespace } from './types';
 
 const logger = Logger('org-group.ns');
 
 export class NamespaceService {
   private groupService;
 
-  constructor(issuerUrl: string) {
-    this.groupService = new KeycloakGroupService(issuerUrl);
+  constructor(issuerUrl: string, groupService?: KeycloakGroupService) {
+    this.groupService = groupService || new KeycloakGroupService(issuerUrl);
   }
 
   async login(clientId: string, clientSecret: string) {
@@ -190,6 +190,60 @@ export class NamespaceService {
       );
     logger.debug('[listAssignedNamespaces] [%s] Result %j', org, matches);
     return matches;
+  }
+
+  /**
+   * Lists every gateway namespace whose permitted domains were derived from
+   * the named runtime group.
+   */
+  async listNamespacesByRuntimeGroup(
+    runtimeGroupName: string
+  ): Promise<RuntimeGroupNamespace[]> {
+    const groups = await this.groupService.getGroups('ns', false);
+    assert.strictEqual(
+      groups.length == 1 && groups[0].name == 'ns',
+      true,
+      'Unexpected namespace group data returned'
+    );
+
+    const namespaces = await this.groupService.setSubGroups(groups[0]);
+    return namespaces
+      .filter(
+        (group) =>
+          group.attributes?.['perm-runtime-group']?.[0] === runtimeGroupName
+      )
+      .map((group) => ({
+        name: group.name,
+        permDomains: [...(group.attributes?.['perm-domains'] || [])],
+      }));
+  }
+
+  /**
+   * Replaces only the permitted-domain attribute, preserving every other
+   * namespace attribute. Returns false when the requested list is already
+   * present so retries do not produce unnecessary Keycloak writes.
+   */
+  async setPermittedDomains(
+    namespace: string,
+    domains: string[]
+  ): Promise<boolean> {
+    const group = await this.groupService.getGroup('ns', namespace);
+    assert.strictEqual(group === null, false, 'Namespace not found');
+
+    const current = group.attributes?.['perm-domains'] || [];
+    if (
+      current.length === domains.length &&
+      current.every(
+        (domain: string, index: number) => domain === domains[index]
+      )
+    ) {
+      return false;
+    }
+
+    group.attributes = group.attributes || {};
+    group.attributes['perm-domains'] = domains;
+    await this.groupService.updateGroup(group);
+    return true;
   }
 
   async getNamespaceAttributes(

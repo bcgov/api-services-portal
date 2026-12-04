@@ -15,6 +15,7 @@ var options = {
 const { Register } = require('./controllers/ioc/registry');
 const { UnauthorizedError } = require('express-jwt');
 const { ForbiddenError } = require('./auth/forbidden-error');
+const { ConflictError } = require('./services/conflict-error');
 const { AssertionError } = require('assert');
 const { BatchSyncException } = require('./batch/types');
 const { UserAssertionError } = require('./services/user-assert');
@@ -193,6 +194,11 @@ class ApiOpenapiApp {
           message: err.message,
         });
       } else if (err instanceof ForbiddenError) {
+        return res.status(err.status).json({
+          code: err.code,
+          message: err.message,
+        });
+      } else if (err instanceof ConflictError) {
         return res.status(err.status).json({
           code: err.code,
           message: err.message,

@@ -1,0 +1,103 @@
+const { NamespaceService } = require('../../../services/org-groups');
+
+describe('Runtime group namespace permitted domains', () => {
+  it('lists only namespaces derived from the requested runtime group', async () => {
+    const root = { name: 'ns', id: 'root', subGroups: [] };
+    const groups = [
+      {
+        name: 'sdx-rg-myrg',
+        attributes: {
+          'perm-runtime-group': ['myrg'],
+          'perm-domains': ['old.example', 'unrelated.example'],
+        },
+      },
+      {
+        name: 'sdx-gw-client',
+        attributes: {
+          'perm-runtime-group': ['myrg'],
+        },
+      },
+      {
+        name: 'sdx-rg-other',
+        attributes: {
+          'perm-runtime-group': ['other'],
+          'perm-domains': ['other.example'],
+        },
+      },
+    ];
+    const groupService = {
+      getGroups: jest.fn().mockResolvedValue([root]),
+      setSubGroups: jest.fn().mockResolvedValue(groups),
+    };
+    const service = new NamespaceService('https://issuer', groupService);
+
+    const result = await service.listNamespacesByRuntimeGroup('myrg');
+
+    expect(groupService.getGroups).toHaveBeenCalledWith('ns', false);
+    expect(result).toEqual([
+      {
+        name: 'sdx-rg-myrg',
+        permDomains: ['old.example', 'unrelated.example'],
+      },
+      {
+        name: 'sdx-gw-client',
+        permDomains: [],
+      },
+    ]);
+
+    result[0].permDomains.push('mutated.example');
+    expect(groups[0].attributes['perm-domains']).not.toContain(
+      'mutated.example'
+    );
+  });
+
+  it('updates only perm-domains and preserves every other group attribute', async () => {
+    const group = {
+      id: 'group-1',
+      name: 'sdx-rg-myrg',
+      attributes: {
+        'perm-runtime-group': ['myrg'],
+        'perm-data-plane': ['sdx-edge'],
+        'perm-domains': ['old.example'],
+      },
+    };
+    const groupService = {
+      getGroup: jest.fn().mockResolvedValue(group),
+      updateGroup: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new NamespaceService('https://issuer', groupService);
+
+    await expect(
+      service.setPermittedDomains('sdx-rg-myrg', [
+        'unrelated.example',
+        'new.example',
+      ])
+    ).resolves.toBe(true);
+
+    expect(groupService.updateGroup).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attributes: {
+          'perm-runtime-group': ['myrg'],
+          'perm-data-plane': ['sdx-edge'],
+          'perm-domains': ['unrelated.example', 'new.example'],
+        },
+      })
+    );
+  });
+
+  it('skips the Keycloak write when permitted domains are already synchronized', async () => {
+    const groupService = {
+      getGroup: jest.fn().mockResolvedValue({
+        id: 'group-1',
+        attributes: { 'perm-domains': ['new.example'] },
+      }),
+      updateGroup: jest.fn(),
+    };
+    const service = new NamespaceService('https://issuer', groupService);
+
+    await expect(
+      service.setPermittedDomains('sdx-rg-myrg', ['new.example'])
+    ).resolves.toBe(false);
+    expect(groupService.updateGroup).not.toHaveBeenCalled();
+  });
+});

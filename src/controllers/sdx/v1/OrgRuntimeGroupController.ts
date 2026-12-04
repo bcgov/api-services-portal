@@ -14,6 +14,7 @@ import {
   Post,
   Put,
   Query,
+  Response,
   Request,
   Route,
   Security,
@@ -31,6 +32,11 @@ import {
   removeEmpty,
   transformArrayKeyToString,
 } from '../../../batch/feed-worker';
+
+interface ConflictJSON {
+  code: 'conflict';
+  message: string;
+}
 
 /**
  * Runtime Group Controller
@@ -70,6 +76,11 @@ export class RuntimeGroupController extends Controller {
   @Put()
   @OperationId('createRuntimeGroup')
   @Security('jwt', ['System.Manage'])
+  @Response<ConflictJSON>(409, 'Conflict', {
+    code: 'conflict',
+    message:
+      'Runtime group consumerEndpoint cannot be changed while an affected gateway contains routes.',
+  })
   public async createRuntimeGroup(
     @Path() org: string,
     @Body() body: RuntimeGroupInput,
@@ -82,7 +93,12 @@ export class RuntimeGroupController extends Controller {
 
     // Verify the runtime group belongs to the specified organization
     // if it exists
-    await service.checkRuntimeGroup(ctx, org, body.name);
+    const existing = await service.checkRuntimeGroup(
+      ctx,
+      org,
+      body.name,
+      body.environment
+    );
 
     // Prepare runtime group input with organization assignment
     let input: RuntimeGroup = {};
@@ -90,7 +106,7 @@ export class RuntimeGroupController extends Controller {
     input['organization'] = org;
 
     // Create or update the runtime group
-    return service.upsertRuntimeGroup(ctx, input);
+    return service.upsertRuntimeGroup(ctx, input, existing);
   }
 
   /**
