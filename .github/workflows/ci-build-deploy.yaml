@@ -388,8 +388,8 @@ jobs:
                         uri: http://127.0.0.1:3000
 
           env:
-            SESSION_SECRET:
-              value: '234873290483290'
+            COOKIE_SECRET:
+              value: '${{ secrets.COOKIE_SECRET }}'
               secure: true
             AUTH_STRATEGY:
               value: Oauth2Proxy
