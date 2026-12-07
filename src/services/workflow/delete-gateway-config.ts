@@ -73,10 +73,9 @@ export const DeleteGatewayConfig = async (
 };
 
 /**
- * Delete the plugins that belong to a consumer, as Kong does when the consumer
- * is deleted. Consumer controls (per-consumer rate limits) also point at a
- * service or route, but are only cleaned up with that service or route, so
- * without this they outlive the consumer.
+ * Delete a consumer's plugins, as Kong does when the consumer is deleted.
+ * This includes consumer controls (per-consumer rate limits), which also
+ * reference a service or route.
  */
 export const DeleteGatewayConsumerPlugins = async (
   context: any,
@@ -99,7 +98,7 @@ export const DeleteGatewayConsumerPlugins = async (
   }
 
   logger.debug('Deleting plugins %j of consumer %s', pluginIds, consumerId);
-  // like DeleteGatewayConfig, a failure is logged (by removeAll) and does not
-  // stop the consumer being deleted, so revoking access is never blocked
+  // As in DeleteGatewayConfig, removeAll logs a failure without throwing, so
+  // the consumer is still deleted
   await batchService.removeAll('GatewayPlugin', pluginIds);
 };

@@ -66,8 +66,7 @@ module.exports = {
       if (namespace) {
         await delAllConsumerLabels(context, namespace, existingItem.id);
       }
-      // Kong deletes a consumer's plugins with the consumer, so do the same
-      // here, or the plugins (and any secrets in them) are left behind
+      // Kong deletes a consumer's plugins with it, so delete them here too
       await DeleteGatewayConsumerPlugins(
         context.createContext({ skipAccessControl: true }),
         existingItem.id
