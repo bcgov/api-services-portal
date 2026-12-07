@@ -3,6 +3,7 @@ const { atTracking } = require('@keystonejs/list-plugins');
 const { externallySourced } = require('../components/ExternalSource');
 const { EnforcementPoint } = require('../authz/enforcement');
 const { delAllConsumerLabels } = require('../services/keystone/labels');
+const { DeleteGatewayConsumerPlugins } = require('../services/workflow');
 
 module.exports = {
   fields: {
@@ -65,6 +66,12 @@ module.exports = {
       if (namespace) {
         await delAllConsumerLabels(context, namespace, existingItem.id);
       }
+      // Kong deletes a consumer's plugins with the consumer, so do the same
+      // here, or the plugins (and any secrets in them) are left behind
+      await DeleteGatewayConsumerPlugins(
+        context.createContext({ skipAccessControl: true }),
+        existingItem.id
+      );
     },
   },
 };
