@@ -12,7 +12,7 @@ export const componentSchemaDescriptions: Record<
   },
   IntegrationAccessRequest: {
     description:
-      'The current approved set of allowed-services for an integration, as known to SDX.',
+      'Services matching an integration access query, or the complete approved set for an approval callback.',
   },
   NewIntegrationAccessRequest: {
     description:

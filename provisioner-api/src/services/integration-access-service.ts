@@ -381,14 +381,62 @@ export class IntegrationAccessService {
   async buildIntegrationAllowedServices(
     integrationId: string,
     environment: string,
-    status: 'approved' | 'pending'
+    status: 'approved' | 'pending',
+    held?: { submissionId: string; request: TNewIntegrationAccessRequest }
   ): Promise<TIntegrationAccessRequest> {
-    return this.buildIntegrationAllowedServicesSnapshot(
+    const heldRequest = status === 'pending' ? held : undefined;
+    const response = await this.buildIntegrationAllowedServicesSnapshot(
       integrationId,
       environment,
       status,
-      {}
+      { allowUnregistered: Boolean(heldRequest) }
     );
+    if (!heldRequest) return response;
+
+    const targetEnvironment = environment.trim();
+    for (const requested of normalizeRequestedServices(heldRequest.request)) {
+      if (requested.environment !== targetEnvironment) continue;
+
+      let server = response.resourceServers.find(
+        ({ id }) => id === requested.providerId
+      );
+      // Once replay creates a connection, use its recorded pending proposal.
+      if (server?.services.some(({ name }) => name === requested.name)) continue;
+
+      const version =
+        requested.version ??
+        (await this.api.getOASService(requested.name)).version;
+      if (typeof version !== 'string' || !version.trim()) {
+        throw new ConflictError(
+          `Catalog version for service '${requested.name}' is missing`
+        );
+      }
+      if (!server) {
+        server = {
+          id: requested.providerId,
+          environment: targetEnvironment,
+          services: [],
+        };
+        response.resourceServers.push(server);
+      }
+      server.services.push({
+        name: requested.name,
+        scopes: requested.scopes,
+        version,
+      });
+    }
+
+    response.resourceServers.sort((left, right) =>
+      compareStrings(left.id, right.id)
+    );
+    for (const server of response.resourceServers) {
+      server.services.sort((left, right) => compareStrings(left.name, right.name));
+    }
+    response.clientId ||= heldRequest.request.clientId.trim();
+    if (response.submissionId === 'unknown') {
+      response.submissionId = heldRequest.submissionId;
+    }
+    return response;
   }
 
   /**
@@ -434,6 +482,7 @@ export class IntegrationAccessService {
     status: 'approved' | 'pending',
     options: {
       excludeConnectionIds?: string[];
+      allowUnregistered?: boolean;
     }
   ): Promise<TIntegrationAccessRequest> {
     const normalizedIntegrationId = requireNonBlank(
@@ -447,13 +496,16 @@ export class IntegrationAccessService {
     const subsystems = await this.api.listCatalogSubsystems({
       integrationClientId: normalizedIntegrationId,
     });
-    if (!subsystems || subsystems.length === 0) {
-      throw new BadRequestError(
-        `Subsystem with integration ${normalizedIntegrationId} not found`
-      );
+    if (options.allowUnregistered && (!subsystems || subsystems.length === 0)) {
+      return {
+        integrationId: normalizedIntegrationId,
+        clientId: '',
+        submissionId: 'unknown',
+        resourceServers: [],
+      };
     }
     const subsystem = selectSubsystemForIntegration(
-      subsystems,
+      subsystems ?? [],
       normalizedIntegrationId
     );
     if (!subsystem) {

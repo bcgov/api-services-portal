@@ -273,10 +273,13 @@ responses from the asynchronous callback.
 Partner OpenAPI errors are operation-specific and use
 `application/problem+json`. Discovery/resource-server APIs advertise
 400/401/403/500/502; allowed-services and submission additionally advertise
-404/409. Blanket 422/503 declarations were removed from the partner spec. An
-unknown integration is 200/unregistered for discovery, 400 for allowed-services
-(existing behavior), and 404 for submission. Removed catalog services remain
-502 under the existing SDX client error mapping. CSS callbacks accept any 2xx.
+409. For `GET /integrations/{integrationId}/allowed-services`,
+`status=pending` includes services awaiting provider approval and services held
+for consumer onboarding in the requested environment. An onboarding hold can
+be listed before the integration is registered in SDX. Unknown integrations
+without a hold return 400, and `status=approved` still requires registration.
+Removed catalog services remain 502 under the existing SDX client error
+mapping. CSS callbacks accept any 2xx.
 
 Approved versions stay pinned to the reviewed version; a newer catalog version
 is never silently substituted. Resubmitting an old version fails validation;
