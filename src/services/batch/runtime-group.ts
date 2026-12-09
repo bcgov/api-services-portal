@@ -139,8 +139,12 @@ class RuntimeGroupService {
     const oldHostname = endpointHostname(existing.consumerEndpoint);
     const newHostname = endpointHostname(input.consumerEndpoint);
     const namespaceService = await this.createNamespaceService(context);
-    const namespaces = await namespaceService.listNamespacesByRuntimeGroup(
-      existing.name
+    const namespaces = (
+      await namespaceService.listNamespacesByRuntimeGroup(existing.name)
+    ).filter((namespace) =>
+      namespace.permDomains.some(
+        (domain) => normalizeDomain(domain) === oldHostname
+      )
     );
 
     await this.assertGatewaysHaveNoRoutes(namespaces);
@@ -198,9 +202,9 @@ class RuntimeGroupService {
       throw new ConflictError(
         `Runtime group consumerEndpoint cannot be changed because gateway namespace${
           gatewaysWithRoutes.length === 1 ? '' : 's'
-        } ${gatewaysWithRoutes.join(
-          ', '
-        )} contain routes. Active endpoint migration is not supported by this operation.`
+        } ${gatewaysWithRoutes.join(', ')} ${
+          gatewaysWithRoutes.length === 1 ? 'contains' : 'contain'
+        } routes. Active endpoint migration is not supported by this operation.`
       );
     }
   };

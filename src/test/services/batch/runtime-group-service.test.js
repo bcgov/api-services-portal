@@ -195,6 +195,50 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     ).toBeLessThan(syncRecordsThrowErrors.mock.invocationCallOrder[0]);
   });
 
+  it('does not inspect or modify a namespace for another environment', async () => {
+    namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
+      {
+        name: 'sdx-gw-dev-org',
+        permDomains: ['old.example', 'dev-org.example'],
+      },
+      {
+        name: 'sdx-gw-test-org',
+        permDomains: ['test.example', 'test-org.example'],
+      },
+    ]);
+    getRecords.mockResolvedValue([
+      existing,
+      {
+        ...existing,
+        id: 'runtime-group-test',
+        environment: 'test',
+        consumerEndpoint: 'https://test.example',
+        organization: { name: 'ministry-of-health' },
+      },
+    ]);
+    const service = createService();
+
+    await service.upsertRuntimeGroup(
+      context,
+      {
+        name: 'myrg',
+        environment: 'dev',
+        consumerEndpoint: 'https://new.example',
+      },
+      existing
+    );
+
+    expect(provisioner.getGatewayResources).toHaveBeenCalledTimes(1);
+    expect(provisioner.getGatewayResources).toHaveBeenCalledWith(
+      'sdx-gw-dev-org'
+    );
+    expect(namespaceService.setPermittedDomains).toHaveBeenCalledTimes(1);
+    expect(namespaceService.setPermittedDomains).toHaveBeenCalledWith(
+      'sdx-gw-dev-org',
+      ['dev-org.example', 'new.example']
+    );
+  });
+
   it('retains the old hostname when another environment still requires it', async () => {
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
       {
@@ -327,11 +371,8 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
 
     expect(syncRecordsThrowErrors).toHaveBeenCalledTimes(1);
     const retryDomains =
-      namespaceService.setPermittedDomains.mock.calls.slice(-2);
-    expect(retryDomains).toEqual([
-      ['sdx-rg-myrg', ['new.example']],
-      ['sdx-gw-client', ['new.example']],
-    ]);
+      namespaceService.setPermittedDomains.mock.calls.slice(-1);
+    expect(retryDomains).toEqual([['sdx-gw-client', ['new.example']]]);
   });
 
   it('selects the existing record for the requested environment', async () => {
