@@ -206,7 +206,7 @@ export class NamespaceService {
       'Unexpected namespace group data returned'
     );
 
-    const namespaces = await this.groupService.setSubGroups(groups[0]);
+    const namespaces = await this.groupService.listAllSubGroups(groups[0]);
     return namespaces
       .filter(
         (group) =>
