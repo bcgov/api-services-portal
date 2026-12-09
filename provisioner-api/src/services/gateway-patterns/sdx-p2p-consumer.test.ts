@@ -193,3 +193,57 @@ test('emits trust-kms configuration for the registered organization keyset', () 
   });
   assert.equal('key_id' in counterSign.config, false);
 });
+
+test('allows a legacy counter-sign connection to be deleted without organization signing', async () => {
+  const api = {
+    getCatalogSubsystem: async () => ({
+      name: 'client-subsystem',
+      organization: { name: 'Client Organization' },
+    }),
+    getSubsystemClient: async (organizationName: string) =>
+      organizationName === 'Client Organization'
+        ? {
+            clientId: 'TEST.CLIENT',
+            gateway: { id: 'client-gateway' },
+            member: { memberClass: 'MIN', memberId: 'CITZ' },
+            runtimeGroups: [
+              {
+                name: 'client-runtime',
+                environment: 'dev',
+                consumerEndpoint: 'https://pzgw.dev.example.test',
+              },
+            ],
+          }
+        : {
+            runtimeGroups: [
+              {
+                name: 'service-runtime',
+                environment: 'dev',
+                sdxEndpoint: 'https://share0.dev.example.test',
+              },
+            ],
+          },
+    getOASService: async () => ({
+      name: 'TEST.SERVICE.v1',
+      environment: 'dev',
+      subsystem: {
+        name: 'service-subsystem',
+        organization: { name: 'Service Organization' },
+      },
+    }),
+    getOrganizationOASService: async () => ({ name: 'TEST.SERVICE.v1' }),
+  };
+  const pattern = new SDXP2PConsumerPattern(api as never);
+
+  const data = await pattern.inject(
+    {
+      connId: '11',
+      clientId: 'TEST.CLIENT',
+      serviceId: 'TEST.SERVICE.v1',
+      upgrades: { counterSign: {} },
+    } as never,
+    { action: 'delete' }
+  );
+
+  assert.equal(data.clientRuntimeGroup.name, 'client-runtime');
+});
