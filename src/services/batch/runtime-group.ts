@@ -139,28 +139,34 @@ class RuntimeGroupService {
     const oldHostname = endpointHostname(existing.consumerEndpoint);
     const newHostname = endpointHostname(input.consumerEndpoint);
     const namespaceService = await this.createNamespaceService(context);
-    const namespaces = (
-      await namespaceService.listNamespacesByRuntimeGroup(existing.name)
-    ).filter((namespace) =>
-      namespace.permDomains.some(
-        (domain) => normalizeDomain(domain) === oldHostname
-      )
-    );
-
-    await this.assertGatewaysHaveNoRoutes(namespaces);
-
     const runtimeGroups = await this.findRuntimeGroupsByName(
       context,
       existing.name
     );
-    const keepOldHostname = this.isHostnameStillRequired(
-      runtimeGroups,
-      existing,
-      input,
-      oldHostname
+    const hostedOrganizations = new Set(
+      existing.hostedOrganizations.map((organization) => organization.name)
+    );
+    const namespaces = (
+      await namespaceService.listNamespacesByRuntimeGroup(existing.name)
+    ).filter(
+      (namespace) =>
+        (namespace.name === existing.namespace ||
+          (namespace.org && hostedOrganizations.has(namespace.org))) &&
+        namespace.permDomains.some(
+          (domain) => normalizeDomain(domain) === oldHostname
+        )
     );
 
+    await this.assertGatewaysHaveNoRoutes(namespaces, existing.environment);
+
     for (const namespace of namespaces) {
+      const keepOldHostname = this.isHostnameStillRequired(
+        runtimeGroups,
+        existing,
+        input,
+        namespace,
+        oldHostname
+      );
       const domains = reconcileDomains(
         namespace.permDomains,
         oldHostname,
@@ -182,12 +188,13 @@ class RuntimeGroupService {
   };
 
   private assertGatewaysHaveNoRoutes = async (
-    namespaces: RuntimeGroupNamespace[]
+    namespaces: RuntimeGroupNamespace[],
+    environment: string
   ): Promise<void> => {
     const provisioner = this.getProvisioner();
     const resources = await Promise.all(
       namespaces.map((namespace) =>
-        provisioner.getGatewayResources(namespace.name)
+        provisioner.getGatewayResources(namespace.name, environment)
       )
     );
     const gatewaysWithRoutes = namespaces
@@ -213,11 +220,32 @@ class RuntimeGroupService {
     runtimeGroups: KeystoneRuntimeGroup[],
     existing: KeystoneRuntimeGroup,
     input: RuntimeGroup,
+    namespace: RuntimeGroupNamespace,
     oldHostname: string
   ): boolean => {
-    const requiredDomains: string[] = [];
+    const reservedDomains = (
+      process.env.SDX_RESERVED_DOMAINS
+        ? process.env.SDX_RESERVED_DOMAINS.split(',')
+        : ['pzgw.api.gov.bc.ca']
+    ).map(normalizeDomain);
 
-    for (const runtimeGroup of runtimeGroups) {
+    if (reservedDomains.includes(oldHostname)) {
+      return true;
+    }
+
+    return runtimeGroups.some((runtimeGroup) => {
+      // Every environment publishes its pattern routes to the shared runtime-
+      // group gateway; subsystem gateways remain scoped to their organization.
+      const usesNamespace =
+        namespace.name === existing.namespace ||
+        (namespace.org &&
+          runtimeGroup.hostedOrganizations.some(
+            (organization) => organization.name === namespace.org
+          ));
+      if (!usesNamespace) {
+        return false;
+      }
+
       const isUpdatedRecord =
         runtimeGroup.id === existing.id ||
         (runtimeGroup.name === existing.name &&
@@ -227,22 +255,12 @@ class RuntimeGroupService {
         : runtimeGroup.consumerEndpoint;
       const host = isUpdatedRecord ? input.host : runtimeGroup.host;
 
-      if (consumerEndpoint) {
-        requiredDomains.push(endpointHostname(consumerEndpoint));
-      }
-      if (host) {
-        requiredDomains.push(normalizeDomain(host));
-      }
-    }
-
-    requiredDomains.push(
-      ...(process.env.SDX_RESERVED_DOMAINS
-        ? process.env.SDX_RESERVED_DOMAINS.split(',')
-        : ['pzgw.api.gov.bc.ca']
-      ).map(normalizeDomain)
-    );
-
-    return requiredDomains.includes(oldHostname);
+      return (
+        (consumerEndpoint &&
+          endpointHostname(consumerEndpoint) === oldHostname) ||
+        (host && normalizeDomain(host) === oldHostname)
+      );
+    });
   };
 
   listRuntimeGroupsByOrganization = async (

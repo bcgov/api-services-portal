@@ -23,10 +23,11 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     id: 'runtime-group-dev',
     name: 'myrg',
     environment: 'dev',
+    namespace: 'sdx-rg-myrg',
     host: 'myrg.dev.servers.sdx',
     consumerEndpoint: 'https://old.example/path',
     organization: { name: 'ministry-of-citz' },
-    hostedOrganizations: [],
+    hostedOrganizations: [{ name: 'ministry-of-citz' }],
   };
 
   let namespaceService;
@@ -115,10 +116,12 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
       {
         name: 'sdx-rg-myrg',
+        org: 'ministry-of-citz',
         permDomains: ['old.example', 'unrelated.example'],
       },
       {
         name: 'sdx-gw-client',
+        org: 'ministry-of-citz',
         permDomains: ['old.example'],
       },
     ]);
@@ -149,7 +152,15 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
       })
     );
     await expect(update).rejects.toBeInstanceOf(ConflictError);
-    expect(getRecords).not.toHaveBeenCalled();
+    expect(getRecords).toHaveBeenCalledTimes(1);
+    expect(provisioner.getGatewayResources).toHaveBeenCalledWith(
+      'sdx-rg-myrg',
+      'dev'
+    );
+    expect(provisioner.getGatewayResources).toHaveBeenCalledWith(
+      'sdx-gw-client',
+      'dev'
+    );
     expect(namespaceService.setPermittedDomains).not.toHaveBeenCalled();
     expect(syncRecordsThrowErrors).not.toHaveBeenCalled();
   });
@@ -158,10 +169,12 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
       {
         name: 'sdx-rg-myrg',
+        org: 'ministry-of-citz',
         permDomains: ['old.example', 'unrelated.example'],
       },
       {
         name: 'sdx-gw-client',
+        org: 'ministry-of-citz',
         permDomains: ['new.example', 'old.example', 'client.example'],
       },
     ]);
@@ -195,17 +208,27 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     ).toBeLessThan(syncRecordsThrowErrors.mock.invocationCallOrder[0]);
   });
 
-  it('does not inspect or modify a namespace for another environment', async () => {
+  it('does not inspect routes or modify a namespace for another environment', async () => {
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
       {
         name: 'sdx-gw-dev-org',
+        org: 'ministry-of-citz',
         permDomains: ['old.example', 'dev-org.example'],
       },
       {
         name: 'sdx-gw-test-org',
-        permDomains: ['test.example', 'test-org.example'],
+        org: 'ministry-of-health',
+        permDomains: ['old.example', 'test-org.example'],
       },
     ]);
+    provisioner.getGatewayResources.mockImplementation(
+      (_gatewayId, environment) =>
+        Promise.resolve(
+          environment === 'test'
+            ? [{ entity_name: 'routes', entity_id: 'test-route' }]
+            : []
+        )
+    );
     getRecords.mockResolvedValue([
       existing,
       {
@@ -214,6 +237,7 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
         environment: 'test',
         consumerEndpoint: 'https://test.example',
         organization: { name: 'ministry-of-health' },
+        hostedOrganizations: [{ name: 'ministry-of-health' }],
       },
     ]);
     const service = createService();
@@ -230,7 +254,12 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
 
     expect(provisioner.getGatewayResources).toHaveBeenCalledTimes(1);
     expect(provisioner.getGatewayResources).toHaveBeenCalledWith(
-      'sdx-gw-dev-org'
+      'sdx-gw-dev-org',
+      'dev'
+    );
+    expect(provisioner.getGatewayResources).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'test'
     );
     expect(namespaceService.setPermittedDomains).toHaveBeenCalledTimes(1);
     expect(namespaceService.setPermittedDomains).toHaveBeenCalledWith(
@@ -239,10 +268,69 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     );
   });
 
-  it('retains the old hostname when another environment still requires it', async () => {
+  it('reconciles a shared hostname only for organizations hosted by the changed environment', async () => {
+    const prod = {
+      ...existing,
+      id: 'runtime-group-prod',
+      environment: 'prod',
+      host: 'myrg.prod.servers.sdx',
+      consumerEndpoint: 'https://shared.example',
+      hostedOrganizations: [{ name: 'org-b' }],
+    };
+    const dev = {
+      ...existing,
+      id: 'runtime-group-dev',
+      environment: 'dev',
+      host: 'myrg.dev.servers.sdx',
+      consumerEndpoint: 'https://shared.example',
+      hostedOrganizations: [{ name: 'org-a' }],
+    };
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
       {
-        name: 'sdx-rg-myrg',
+        name: 'sdx-gw-org-a',
+        org: 'org-a',
+        permDomains: ['shared.example', 'org-a.example'],
+      },
+      {
+        name: 'sdx-gw-org-b',
+        org: 'org-b',
+        permDomains: ['shared.example', 'org-b.example'],
+      },
+    ]);
+    getRecords.mockResolvedValue([dev, prod]);
+    const service = createService();
+
+    await service.upsertRuntimeGroup(
+      context,
+      {
+        name: 'myrg',
+        environment: 'prod',
+        consumerEndpoint: 'https://prod.example',
+      },
+      prod
+    );
+
+    expect(provisioner.getGatewayResources).toHaveBeenCalledTimes(1);
+    expect(provisioner.getGatewayResources).toHaveBeenCalledWith(
+      'sdx-gw-org-b',
+      'prod'
+    );
+    expect(namespaceService.setPermittedDomains).toHaveBeenCalledTimes(1);
+    expect(namespaceService.setPermittedDomains).toHaveBeenCalledWith(
+      'sdx-gw-org-b',
+      ['org-b.example', 'prod.example']
+    );
+    expect(namespaceService.setPermittedDomains).not.toHaveBeenCalledWith(
+      'sdx-gw-org-a',
+      expect.anything()
+    );
+  });
+
+  it('retains the old hostname when another environment hosting the same organization still requires it', async () => {
+    namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
+      {
+        name: 'sdx-gw-client',
+        org: 'ministry-of-citz',
         permDomains: ['old.example', 'unrelated.example'],
       },
     ]);
@@ -253,6 +341,42 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
         id: 'runtime-group-test',
         environment: 'test',
         host: 'myrg.test.servers.sdx',
+      },
+    ]);
+    const service = createService();
+
+    await service.upsertRuntimeGroup(
+      context,
+      {
+        name: 'myrg',
+        environment: 'dev',
+        consumerEndpoint: 'https://new.example',
+      },
+      existing
+    );
+
+    expect(namespaceService.setPermittedDomains).toHaveBeenCalledWith(
+      'sdx-gw-client',
+      ['old.example', 'unrelated.example', 'new.example']
+    );
+  });
+
+  it('retains the old hostname on the shared runtime-group gateway for another environment', async () => {
+    namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
+      {
+        name: 'sdx-rg-myrg',
+        org: 'ministry-of-citz',
+        permDomains: ['old.example', 'unrelated.example'],
+      },
+    ]);
+    getRecords.mockResolvedValue([
+      existing,
+      {
+        ...existing,
+        id: 'runtime-group-test',
+        environment: 'test',
+        host: 'myrg.test.servers.sdx',
+        hostedOrganizations: [{ name: 'ministry-of-health' }],
       },
     ]);
     const service = createService();
@@ -282,6 +406,7 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
       {
         name: 'sdx-rg-myrg',
+        org: 'ministry-of-citz',
         permDomains: ['pzgw.api.gov.bc.ca', 'unrelated.example'],
       },
     ]);
@@ -308,6 +433,7 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
       {
         name: 'sdx-rg-myrg',
+        org: 'ministry-of-citz',
         permDomains: ['old.example', 'NEW.EXAMPLE.', 'unrelated.example'],
       },
     ]);
@@ -331,8 +457,16 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
 
   it('keeps the database unchanged after a partial namespace failure so the update can be retried', async () => {
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
-      { name: 'sdx-rg-myrg', permDomains: ['old.example'] },
-      { name: 'sdx-gw-client', permDomains: ['old.example'] },
+      {
+        name: 'sdx-rg-myrg',
+        org: 'ministry-of-citz',
+        permDomains: ['old.example'],
+      },
+      {
+        name: 'sdx-gw-client',
+        org: 'ministry-of-citz',
+        permDomains: ['old.example'],
+      },
     ]);
     namespaceService.setPermittedDomains
       .mockResolvedValueOnce(true)
@@ -354,8 +488,16 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
     expect(syncRecordsThrowErrors).not.toHaveBeenCalled();
 
     namespaceService.listNamespacesByRuntimeGroup.mockResolvedValue([
-      { name: 'sdx-rg-myrg', permDomains: ['new.example'] },
-      { name: 'sdx-gw-client', permDomains: ['old.example'] },
+      {
+        name: 'sdx-rg-myrg',
+        org: 'ministry-of-citz',
+        permDomains: ['new.example'],
+      },
+      {
+        name: 'sdx-gw-client',
+        org: 'ministry-of-citz',
+        permDomains: ['old.example'],
+      },
     ]);
     namespaceService.setPermittedDomains.mockResolvedValue(true);
 

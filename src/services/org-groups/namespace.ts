@@ -210,10 +210,12 @@ export class NamespaceService {
     return namespaces
       .filter(
         (group) =>
-          group.attributes?.['perm-runtime-group']?.[0] === runtimeGroupName
+          group.attributes?.['perm-runtime-group']?.[0] === runtimeGroupName &&
+          group.attributes?.['decommissioned']?.[0] !== 'true'
       )
       .map((group) => ({
         name: group.name,
+        org: group.attributes?.['org']?.[0],
         permDomains: [...(group.attributes?.['perm-domains'] || [])],
       }));
   }

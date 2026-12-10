@@ -2,7 +2,7 @@ const { NamespaceService } = require('../../../services/org-groups');
 const { KeycloakGroupService } = require('../../../services/keycloak');
 
 describe('Runtime group namespace permitted domains', () => {
-  it('lists only namespaces derived from the requested runtime group', async () => {
+  it('lists active namespaces with their organizations for the requested runtime group', async () => {
     const root = { name: 'ns', id: 'root', subGroups: [] };
     const groups = [
       {
@@ -10,12 +10,23 @@ describe('Runtime group namespace permitted domains', () => {
         attributes: {
           'perm-runtime-group': ['myrg'],
           'perm-domains': ['old.example', 'unrelated.example'],
+          org: ['runtime-owner'],
         },
       },
       {
         name: 'sdx-gw-client',
         attributes: {
           'perm-runtime-group': ['myrg'],
+          org: ['client-org'],
+        },
+      },
+      {
+        name: 'sdx-gw-decommissioned',
+        attributes: {
+          'perm-runtime-group': ['myrg'],
+          'perm-domains': ['old.example'],
+          decommissioned: ['true'],
+          org: ['retired-org'],
         },
       },
       {
@@ -38,10 +49,12 @@ describe('Runtime group namespace permitted domains', () => {
     expect(result).toEqual([
       {
         name: 'sdx-rg-myrg',
+        org: 'runtime-owner',
         permDomains: ['old.example', 'unrelated.example'],
       },
       {
         name: 'sdx-gw-client',
+        org: 'client-org',
         permDomains: [],
       },
     ]);
