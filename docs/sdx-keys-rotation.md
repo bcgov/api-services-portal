@@ -61,14 +61,35 @@ written to activity blobs beyond the existing GWA deck output.
 `trust-sign` (and `token-exchange`) resolve the JWT `kid` by matching the
 mounted private key’s public half against the Kong keyset named in
 `config.keyset_name`. Explicit `config.keyid` / `config.key_id` remains
-supported as a rollback path.
+supported as a rollback path for those plugins.
 
 Resolution fails closed when zero or more than one keyset entries match.
 Keyset order is not used.
 
-Related gateway patterns (`sdx-p2p-consumer.r1`, `sdx-p2p-provider.r1`,
-`sdx-service.r1`) pass `keyset_name` and no longer hard-code `:0`. Deploy the
-updated plugin image **before** applying those pattern changes.
+P2P `trust-kms` counter-signing uses the same mounted gateway signing key with
+`backend: local`. It resolves the counter-signature `kid` by uniquely matching
+that key’s public half against the environment-scoped organization keyset in
+`config.keyset_name`; it no longer accepts a fixed `config.key_id`.
+
+The `sdx-p2p-consumer.r1` and `sdx-p2p-provider.r1` patterns generate this new
+contract. The older `sdx-service.r1` and `sdx-service-ops.r1` `counter_sign`
+paths are outside the P2P contract and still generate `key_id`. Do not enable
+those paths with the updated `trust-kms` schema until that follow-up work is
+complete.
+
+## P2P counter-signing deployment
+
+Deploy the compatible `trust-kms` plugin before or with the Portal pattern
+changes. Existing counter-sign plugin configurations using `key_id` are not
+migrated in place; delete and recreate the affected connection so the Portal
+generates `backend: local` and the environment-scoped `keyset_name`.
+
+Before the first production client, delete and recreate is also the migration
+strategy for a stored connection whose historical defaults contain
+`counterSign`. Connection deletion deliberately skips the new organization
+signing prerequisite. Recreated R1 connections omit counter-signing until it is
+explicitly selected. A bulk migration strategy is required once production
+client data must be preserved.
 
 ## Rotation procedure (runtime group)
 
@@ -133,7 +154,8 @@ updated plugin image **before** applying those pattern changes.
 5. Runtime chart flags for staged secrets and separate restart
 
 Keep explicit `keyid` until every runtime group runs the compatible plugin.
-Org and subsystem `:0` publishes remain for `trust-kms`.
+Fixed `:0` org and subsystem publishes remain for legacy callers, but P2P
+`trust-kms` no longer assumes that kid.
 
 ## Plugin audit
 
@@ -141,7 +163,7 @@ Org and subsystem `:0` publishes remain for `trust-kms`.
 | --- | --- | --- |
 | `trust-sign` | Yes (`KONG_SIGNING_CERT_KEY` / `private_key_location`) | Resolves via `keyset_name`, or explicit `keyid` |
 | `token-exchange` | Yes (same private key) | Resolves via `keyset_name`, or explicit `key_id` |
-| `trust-kms` | No (org KMS key) | Remains `urn:ca:bc:sdx:org:…:0` until KMS rotation exists |
+| `trust-kms` | Yes for P2P local counter-signing | Resolves the unique registered public-key match via `keyset_name`; AWS selects through `aws_alias` |
 
 Do not enable random-kid edge rotation on a data plane whose image still
 requires `trust-sign` `config.keyid`.
