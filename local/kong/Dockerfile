@@ -1,4 +1,4 @@
-ARG KONG_VERSION="3.9.1"
+ARG KONG_VERSION="3.9.5"
 FROM docker.io/kong:${KONG_VERSION}
 
 USER root
