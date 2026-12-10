@@ -626,39 +626,48 @@ test('pending allowed access reads the hold directly until onboarding is process
 });
 
 
-test('pending allowed access skips held services that no longer validate', async () => {
+test('pending allowed access surfaces existing errors for invalid held services', async () => {
   const { controller, catalog } = setup();
-  catalog['service-c'] = catalogService('service-c');
-  catalog['service-d'] = catalogService('service-d');
-  const request = accessRequest(['service-a', 'service-b', 'service-c', 'service-d']);
-  request.resourceServers[0].services[2].version = '1.0.0';
+  const request = accessRequest();
+  request.resourceServers[0].services[1].version = '1.0.0';
   await controller.createIntegrationAccessRequest({
     integrationId: 'integration-a',
     request,
   });
-
-  delete catalog['service-b'];
-  catalog['service-c'].version = '2.0.0';
-  catalog['service-d'].operations = [];
-
-  const result = await controller.getIntegrationAllowedServices({
+  const query = {
     integrationClientId: 'integration-a',
     environment: 'dev',
     status: 'pending',
-  });
-  assert.deepEqual(result.resourceServers, [{
-    id: 'provider-a',
-    environment: 'dev',
-    services: [{ name: 'service-a', scopes: ['read'], version: '1.0.0' }],
-  }]);
+  } as const;
+
+  catalog['service-b'].version = '2.0.0';
+  await expectStatus(
+    controller.getIntegrationAllowedServices(query),
+    400,
+    /does not match catalog version/
+  );
+
+  catalog['service-b'].version = '1.0.0';
+  catalog['service-b'].operations = [];
+  await expectStatus(
+    controller.getIntegrationAllowedServices(query),
+    400,
+    /does not exist in the specification/
+  );
+
+  catalog['service-a'].version = '';
+  await expectStatus(
+    controller.getIntegrationAllowedServices(query),
+    409,
+    /Catalog version for service 'service-a' is missing/
+  );
 });
 
-test('pending allowed access skips malformed services in a stored hold', async () => {
+test('pending allowed access rejects conflicting versions in a stored hold', async () => {
   const { controller, tasks } = setup();
   const ref = 'css-onboarding:integration-a';
   const request = accessRequest();
   request.resourceServers[0].services.push(
-    { name: '', scopes: ['read'] },
     { name: 'service-b', scopes: ['read'], version: '1.0.0' },
     { name: 'service-b', scopes: ['read'], version: '2.0.0' }
   );
@@ -674,12 +683,13 @@ test('pending allowed access skips malformed services in a stored hold', async (
     },
   });
 
-  const result = await controller.getIntegrationAllowedServices({
-    integrationClientId: 'integration-a',
-    environment: 'dev',
-    status: 'pending',
-  });
-  assert.deepEqual(result.resourceServers[0].services, [
-    { name: 'service-a', scopes: ['read'], version: '1.0.0' },
-  ]);
+  await expectStatus(
+    controller.getIntegrationAllowedServices({
+      integrationClientId: 'integration-a',
+      environment: 'dev',
+      status: 'pending',
+    }),
+    400,
+    /conflicting versions/
+  );
 });
