@@ -118,6 +118,7 @@ function setup(connections: ConnectionRequest[] = []) {
   const catalogReads: string[] = [];
   let connectionReads = 0;
   let subsystemLookups = 0;
+  let catalogSubsystemLookups = 0;
   let rejectProcessedWrites = false;
   let registration: 'registered' | 'unregistered' = 'unregistered';
 
@@ -148,8 +149,10 @@ function setup(connections: ConnectionRequest[] = []) {
       writes.push({ org, input });
       return { status: 200, result: 'created' };
     },
-    listCatalogSubsystems: async () =>
-      registration === 'registered' ? [subsystem] : [],
+    listCatalogSubsystems: async () => {
+      catalogSubsystemLookups += 1;
+      return registration === 'registered' ? [subsystem] : [];
+    },
   };
 
   const integrationAccess = new IntegrationAccessService({} as OAuthClient);
@@ -201,6 +204,9 @@ function setup(connections: ConnectionRequest[] = []) {
     catalog,
     get connectionReads() {
       return connectionReads;
+    },
+    get catalogSubsystemLookups() {
+      return catalogSubsystemLookups;
     },
     get subsystemLookups() {
       return subsystemLookups;
@@ -570,7 +576,7 @@ test('pending allowed access lists a held integration before registration', asyn
   );
 });
 
-test('pending allowed access combines held and submitted services without duplicates', async () => {
+test('pending allowed access reads the hold directly until onboarding is processed', async () => {
   const ctx = setup([{
     id: 'connection-a',
     clientId: subsystem.clientId,
@@ -587,7 +593,7 @@ test('pending allowed access combines held and submitted services without duplic
       service: { clientId: 'provider-a', privacyZone: 'health', version: '1.0.0' },
     },
   }]);
-  await ctx.controller.createIntegrationAccessRequest({
+  const { submissionId } = await ctx.controller.createIntegrationAccessRequest({
     integrationId: 'integration-a',
     request: accessRequest(),
   });
@@ -597,9 +603,22 @@ test('pending allowed access combines held and submitted services without duplic
     ...query, status: 'pending',
   });
   assert.deepEqual(pending.resourceServers[0].services, [
-    { name: 'service-a', scopes: ['write'], version: '1.0.0' },
+    { name: 'service-a', scopes: ['read'], version: '1.0.0' },
     { name: 'service-b', scopes: ['read'], version: '1.0.0' },
   ]);
+  assert.equal(pending.submissionId, submissionId);
+  assert.equal(ctx.catalogSubsystemLookups, 0);
+  assert.equal(ctx.connectionReads, 0);
+
+  const task = ctx.tasks.get('css-onboarding:integration-a')!;
+  ctx.tasks.set(task.ref, { ...task, status: 'processed' });
+  const submitted = await ctx.controller.getIntegrationAllowedServices({
+    ...query, status: 'pending',
+  });
+  assert.deepEqual(submitted.resourceServers[0].services, [
+    { name: 'service-a', scopes: ['write'], version: '1.0.0' },
+  ]);
+
   const approved = await ctx.controller.getIntegrationAllowedServices({
     ...query, status: 'approved',
   });

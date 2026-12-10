@@ -396,26 +396,15 @@ export class IntegrationAccessService {
     environment: string,
     heldRequest: { submissionId: string; request: TNewIntegrationAccessRequest }
   ): Promise<TIntegrationAccessRequest> {
-    const response = await this.buildIntegrationAllowedServicesSnapshot(
-      integrationId,
-      environment,
-      'pending',
-      { allowUnregistered: true }
-    );
-    const targetEnvironment = environment.trim();
+    const normalizedIntegrationId = requireNonBlank(integrationId, 'Integration ID');
+    const targetEnvironment = requireNonBlank(environment, 'Environment');
+    const resourceServers = new Map<string, TResourceServerAccess>();
     const requests = normalizeRequestedServices(heldRequest.request, {
       environment: targetEnvironment,
       onInvalid: (err) =>
         this.logger?.warn({ err, integrationId }, 'Skipping invalid held service'),
     });
     for (const requested of requests) {
-
-      let server = response.resourceServers.find(
-        ({ id }) => id === requested.providerId
-      );
-      // Once replay creates a connection, use its recorded pending proposal.
-      if (server?.services.some(({ name }) => name === requested.name)) continue;
-
       let version: string;
       try {
         const service = await this.api.getOASService(requested.name);
@@ -428,13 +417,14 @@ export class IntegrationAccessService {
         );
         continue;
       }
+      let server = resourceServers.get(requested.providerId);
       if (!server) {
         server = {
           id: requested.providerId,
           environment: targetEnvironment,
           services: [],
         };
-        response.resourceServers.push(server);
+        resourceServers.set(requested.providerId, server);
       }
       server.services.push({
         name: requested.name,
@@ -443,17 +433,12 @@ export class IntegrationAccessService {
       });
     }
 
-    response.resourceServers.sort((left, right) =>
-      compareStrings(left.id, right.id)
-    );
-    for (const server of response.resourceServers) {
-      server.services.sort((left, right) => compareStrings(left.name, right.name));
-    }
-    response.clientId ||= heldRequest.request.clientId.trim();
-    if (response.submissionId === 'unknown') {
-      response.submissionId = heldRequest.submissionId;
-    }
-    return response;
+    return {
+      integrationId: normalizedIntegrationId,
+      clientId: heldRequest.request.clientId.trim(),
+      submissionId: heldRequest.submissionId,
+      resourceServers: Array.from(resourceServers.values()),
+    };
   }
 
   /**
@@ -499,7 +484,6 @@ export class IntegrationAccessService {
     status: 'approved' | 'pending',
     options: {
       excludeConnectionIds?: string[];
-      allowUnregistered?: boolean;
     }
   ): Promise<TIntegrationAccessRequest> {
     const normalizedIntegrationId = requireNonBlank(
@@ -513,16 +497,13 @@ export class IntegrationAccessService {
     const subsystems = await this.api.listCatalogSubsystems({
       integrationClientId: normalizedIntegrationId,
     });
-    if (options.allowUnregistered && (!subsystems || subsystems.length === 0)) {
-      return {
-        integrationId: normalizedIntegrationId,
-        clientId: '',
-        submissionId: 'unknown',
-        resourceServers: [],
-      };
+    if (!subsystems || subsystems.length === 0) {
+      throw new BadRequestError(
+        `Subsystem with integration ${normalizedIntegrationId} not found`
+      );
     }
     const subsystem = selectSubsystemForIntegration(
-      subsystems ?? [],
+      subsystems,
       normalizedIntegrationId
     );
     if (!subsystem) {
