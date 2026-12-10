@@ -198,6 +198,7 @@ function setup(connections: ConnectionRequest[] = []) {
     writes,
     activities,
     catalogReads,
+    catalog,
     get connectionReads() {
       return connectionReads;
     },
@@ -603,4 +604,63 @@ test('pending allowed access combines held and submitted services without duplic
     ...query, status: 'approved',
   });
   assert.deepEqual(approved.resourceServers, []);
+});
+
+
+test('pending allowed access skips held services that no longer validate', async () => {
+  const { controller, catalog } = setup();
+  catalog['service-c'] = catalogService('service-c');
+  catalog['service-d'] = catalogService('service-d');
+  const request = accessRequest(['service-a', 'service-b', 'service-c', 'service-d']);
+  request.resourceServers[0].services[2].version = '1.0.0';
+  await controller.createIntegrationAccessRequest({
+    integrationId: 'integration-a',
+    request,
+  });
+
+  delete catalog['service-b'];
+  catalog['service-c'].version = '2.0.0';
+  catalog['service-d'].operations = [];
+
+  const result = await controller.getIntegrationAllowedServices({
+    integrationClientId: 'integration-a',
+    environment: 'dev',
+    status: 'pending',
+  });
+  assert.deepEqual(result.resourceServers, [{
+    id: 'provider-a',
+    environment: 'dev',
+    services: [{ name: 'service-a', scopes: ['read'], version: '1.0.0' }],
+  }]);
+});
+
+test('pending allowed access skips malformed services in a stored hold', async () => {
+  const { controller, tasks } = setup();
+  const ref = 'css-onboarding:integration-a';
+  const request = accessRequest();
+  request.resourceServers[0].services.push(
+    { name: '', scopes: ['read'] },
+    { name: 'service-b', scopes: ['read'], version: '1.0.0' },
+    { name: 'service-b', scopes: ['read'], version: '2.0.0' }
+  );
+  tasks.set(ref, {
+    ref,
+    type: 'integrationAccessRequest-subsystemLinking',
+    status: 'pending',
+    title: 'Onboard integration-a',
+    jsonBlob: {
+      integrationId: 'integration-a',
+      submissionId: 'submission-100-a',
+      request,
+    },
+  });
+
+  const result = await controller.getIntegrationAllowedServices({
+    integrationClientId: 'integration-a',
+    environment: 'dev',
+    status: 'pending',
+  });
+  assert.deepEqual(result.resourceServers[0].services, [
+    { name: 'service-a', scopes: ['read'], version: '1.0.0' },
+  ]);
 });

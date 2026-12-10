@@ -403,8 +403,12 @@ export class IntegrationAccessService {
       { allowUnregistered: true }
     );
     const targetEnvironment = environment.trim();
-    for (const requested of normalizeRequestedServices(heldRequest.request)) {
-      if (requested.environment !== targetEnvironment) continue;
+    const requests = normalizeRequestedServices(heldRequest.request, {
+      environment: targetEnvironment,
+      onInvalid: (err) =>
+        this.logger?.warn({ err, integrationId }, 'Skipping invalid held service'),
+    });
+    for (const requested of requests) {
 
       let server = response.resourceServers.find(
         ({ id }) => id === requested.providerId
@@ -412,13 +416,17 @@ export class IntegrationAccessService {
       // Once replay creates a connection, use its recorded pending proposal.
       if (server?.services.some(({ name }) => name === requested.name)) continue;
 
-      const version =
-        requested.version ??
-        (await this.api.getOASService(requested.name)).version;
-      if (typeof version !== 'string' || !version.trim()) {
-        throw new ConflictError(
-          `Catalog version for service '${requested.name}' is missing`
+      let version: string;
+      try {
+        const service = await this.api.getOASService(requested.name);
+        validateRequestedService(requested, service);
+        version = requireNonBlank(service.version, 'Catalog service version');
+      } catch (err) {
+        this.logger?.warn(
+          { err, integrationId, serviceName: requested.name },
+          'Skipping held service that could not be validated'
         );
+        continue;
       }
       if (!server) {
         server = {
@@ -805,41 +813,63 @@ function latestSubmissionId(connections: ConnectionRequest[]): string {
 }
 
 function normalizeRequestedServices(
-  input: TNewIntegrationAccessRequest
+  input: TNewIntegrationAccessRequest,
+  heldRead?: { environment: string; onInvalid: (error: unknown) => void }
 ): NormalizedServiceRequest[] {
   const requests = new Map<string, NormalizedServiceRequest>();
+  const invalidKeys = new Set<string>();
 
   for (const resourceServer of input.resourceServers) {
-    const providerId = requireNonBlank(resourceServer.id, 'Resource server ID');
-    const environment = requireNonBlank(
-      resourceServer.environment,
-      `Environment for resource server '${providerId}'`
-    );
+    let providerId: string;
+    let environment: string;
+    try {
+      providerId = requireNonBlank(resourceServer.id, 'Resource server ID');
+      environment = requireNonBlank(
+        resourceServer.environment,
+        `Environment for resource server '${providerId}'`
+      );
+    } catch (err) {
+      if (!heldRead) throw err;
+      heldRead.onInvalid(err);
+      continue;
+    }
+    if (heldRead && environment !== heldRead.environment) continue;
 
     for (const requestedService of resourceServer.services) {
-      const name = requireNonBlank(requestedService.name, 'Service name');
-      const scopes = normalizeRequestedScopes(requestedService.scopes, name);
-      const version =
-        requestedService.version === undefined
-          ? undefined
-          : requireNonBlank(requestedService.version, 'Service version');
-      const key = `${providerId}\u0000${environment}\u0000${name}`;
-      const existing = requests.get(key);
+      let key: string | undefined;
+      try {
+        const name = requireNonBlank(requestedService.name, 'Service name');
+        key = `${providerId}\u0000${environment}\u0000${name}`;
+        if (invalidKeys.has(key)) continue;
+        const scopes = normalizeRequestedScopes(requestedService.scopes, name);
+        const version =
+          requestedService.version === undefined
+            ? undefined
+            : requireNonBlank(requestedService.version, 'Service version');
+        const existing = requests.get(key);
 
-      if (existing) {
-        if (
-          existing.version !== undefined &&
-          version !== undefined &&
-          existing.version !== version
-        ) {
-          throw new BadRequestError(
-            `Service '${name}' was requested with conflicting versions '${existing.version}' and '${version}'`
-          );
+        if (existing) {
+          if (
+            existing.version !== undefined &&
+            version !== undefined &&
+            existing.version !== version
+          ) {
+            throw new BadRequestError(
+              `Service '${name}' was requested with conflicting versions '${existing.version}' and '${version}'`
+            );
+          }
+          existing.version ??= version;
+          existing.scopes = uniqueSorted([...existing.scopes, ...scopes]);
+        } else {
+          requests.set(key, { providerId, environment, name, scopes, version });
         }
-        existing.version ??= version;
-        existing.scopes = uniqueSorted([...existing.scopes, ...scopes]);
-      } else {
-        requests.set(key, { providerId, environment, name, scopes, version });
+      } catch (err) {
+        if (!heldRead) throw err;
+        if (key !== undefined) {
+          invalidKeys.add(key);
+          requests.delete(key);
+        }
+        heldRead.onInvalid(err);
       }
     }
   }
