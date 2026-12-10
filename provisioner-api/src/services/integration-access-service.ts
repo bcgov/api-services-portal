@@ -381,18 +381,27 @@ export class IntegrationAccessService {
   async buildIntegrationAllowedServices(
     integrationId: string,
     environment: string,
-    status: 'approved' | 'pending',
-    held?: { submissionId: string; request: TNewIntegrationAccessRequest }
+    status: 'approved' | 'pending'
   ): Promise<TIntegrationAccessRequest> {
-    const heldRequest = status === 'pending' ? held : undefined;
-    const response = await this.buildIntegrationAllowedServicesSnapshot(
+    return this.buildIntegrationAllowedServicesSnapshot(
       integrationId,
       environment,
       status,
-      { allowUnregistered: Boolean(heldRequest) }
+      {}
     );
-    if (!heldRequest) return response;
+  }
 
+  async buildAllowedAccessFromHeldRequest(
+    integrationId: string,
+    environment: string,
+    heldRequest: { submissionId: string; request: TNewIntegrationAccessRequest }
+  ): Promise<TIntegrationAccessRequest> {
+    const response = await this.buildIntegrationAllowedServicesSnapshot(
+      integrationId,
+      environment,
+      'pending',
+      { allowUnregistered: true }
+    );
     const targetEnvironment = environment.trim();
     for (const requested of normalizeRequestedServices(heldRequest.request)) {
       if (requested.environment !== targetEnvironment) continue;

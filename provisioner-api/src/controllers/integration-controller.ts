@@ -47,11 +47,17 @@ export class IntegrationController {
             input.integrationClientId
           )
         : undefined;
+    if (held) {
+      return this.services.integrationAccess.buildAllowedAccessFromHeldRequest(
+        input.integrationClientId,
+        input.environment,
+        held
+      );
+    }
     return this.services.integrationAccess.buildIntegrationAllowedServices(
       input.integrationClientId,
       input.environment,
-      input.status,
-      held
+      input.status
     );
   }
 
