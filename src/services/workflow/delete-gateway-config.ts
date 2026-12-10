@@ -98,7 +98,12 @@ export const DeleteGatewayConsumerPlugins = async (
   }
 
   logger.debug('Deleting plugins %j of consumer %s', pluginIds, consumerId);
-  // As in DeleteGatewayConfig, removeAll logs a failure without throwing, so
-  // the consumer is still deleted
-  await batchService.removeAll('GatewayPlugin', pluginIds);
+  // removeAll logs a failure and returns null rather than throwing. Throw here
+  // so the consumer is not deleted: its link to the plugins cascades on
+  // delete, so the plugin rows (and their config) would be left as orphans.
+  // The consumer stays, and the next feeder sync retries the delete.
+  const result = await batchService.removeAll('GatewayPlugin', pluginIds);
+  if (result == null) {
+    throw new Error(`Failed to delete the plugins of consumer ${consumerId}`);
+  }
 };

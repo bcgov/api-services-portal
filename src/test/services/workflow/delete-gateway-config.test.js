@@ -59,7 +59,7 @@ describe('DeleteGatewayConsumerPlugins', () => {
     expect(context.deletes).toEqual([]);
   });
 
-  it('does not throw when the plugins cannot be deleted', async () => {
+  it('throws when the plugins cannot be deleted', async () => {
     const context = fakeContext({
       allGatewayConsumers: [{ id: 'c-1', plugins: [{ id: 'p-1' }] }],
     });
@@ -70,9 +70,9 @@ describe('DeleteGatewayConsumerPlugins', () => {
       errors: [{ message: 'boom' }],
     }));
 
-    await expect(
-      DeleteGatewayConsumerPlugins(context, 'c-1')
-    ).resolves.toBeUndefined();
+    await expect(DeleteGatewayConsumerPlugins(context, 'c-1')).rejects.toThrow(
+      'Failed to delete the plugins of consumer c-1'
+    );
   });
 });
 
