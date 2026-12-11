@@ -29,6 +29,18 @@ The repo is setup to create a local deployment of the Portal along with required
 1. If you have made any changes to the app code, update images by running `docker compose build` then `docker compose up`.
 1. Clean up: `docker compose down` removes all the hosted services
 
+### SDX provisioner client ID
+
+Set `SDX_PROVISIONER_CLIENT_ID` on the Portal to the provisioner's Keycloak client ID
+in the realm that manages SDX gateway namespaces. The Portal uses it to grant
+access to new SDX gateway namespaces and to authorize SDX gateway deletion. If
+unset or blank, it defaults to `p2p-provisioner`. Changing the setting does not
+rewrite existing Keycloak policies.
+
+Local Compose uses `p2p-provisioner`. Keycloak's startup import skips an
+existing realm. If you initialized the local realm before this change, rename
+the existing client to `p2p-provisioner` in Keycloak before restarting Compose.
+
 ### Cypress testing
 
 To run the Cypress test automation suite, run

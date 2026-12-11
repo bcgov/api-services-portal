@@ -269,12 +269,12 @@ For the local Compose walkthrough, the existing callback configuration is:
 ```dotenv
 CSS_BASE_URL=http://common-sso-api.localtest.me:2026
 CSS_TOKEN_URL=http://keycloak.localtest.me:9081/auth/realms/master/protocol/openid-connect/token
-CSS_CLIENT_ID=sdx-provisioner
+CSS_CLIENT_ID=p2p-provisioner
 CSS_JWK_PATH=/secrets/key.json
 ```
 
-The running local Keycloak was checked: `sdx-provisioner` exists, is enabled and
-uses service-account `private_key_jwt` authentication. Compose mounts
+The bundled local Keycloak realm enables `p2p-provisioner` and configures it
+for service-account `private_key_jwt` authentication. Compose mounts
 `local/provisioner/key.json` at `/secrets/key.json`. This confirms the registration
 and configuration, not successful callback delivery; verify receipt in step 4
 and repeat the grant/callback comparison after activation in step 5.2.

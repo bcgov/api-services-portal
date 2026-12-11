@@ -1,13 +1,13 @@
 {
   "dev": {
-    "client_id": "sdx-provisioner",
+    "client_id": "p2p-provisioner",
     "oauth_token_url": "http://keycloak.localtest.me:9081/auth/realms/master/protocol/openid-connect/token",
     "gwa_api_url": "http://gwa-api.localtest.me:2000/v2",
     "kong_admin_url": "http://kong-sdx-admin0.localtest.me:9081",
     "operator_edge_url": "http://kong-sdx-edge0.localtest.me:9080",
     "ca_token_url": "http://step-token-api.localtest.me:2020",
     "public_url": "http://kong-sdx-edge0.localtest.me:9080",
-    "sdx_token_exchange_client_id": "sdx-provisioner",
+    "sdx_token_exchange_client_id": "p2p-provisioner",
     "sdx_token_exchange_token_url": "http://keycloak.localtest.me:9081/auth/realms/master/protocol/openid-connect/token",
     "sdx_trusted_issuers": [
       "http://keycloak.localtest.me:9081/auth/realms/master"
@@ -15,14 +15,14 @@
     "client_runtime_override": "MIN.CITZ.pzgw"
   },
   "cyp": {
-    "client_id": "sdx-provisioner",
+    "client_id": "p2p-provisioner",
     "oauth_token_url": "http://keycloak.localtest.me:9081/auth/realms/master/protocol/openid-connect/token",
     "gwa_api_url": "http://gwa-api.localtest.me:2000/v2",
     "kong_admin_url": "http://kong-sdx-admin0.localtest.me:9081",
     "operator_edge_url": "http://kong-sdx-edge0.localtest.me:9080",
     "ca_token_url": "http://step-token-api-2.localtest.me:2022",
     "public_url": "http://kong-sdx-edge0.localtest.me:9080",
-    "sdx_token_exchange_client_id": "sdx-provisioner",
+    "sdx_token_exchange_client_id": "p2p-provisioner",
     "sdx_token_exchange_token_url": "http://keycloak.localtest.me:9081/auth/realms/master/protocol/openid-connect/token",
     "sdx_trusted_issuers": [
       "http://keycloak.localtest.me:9081/auth/realms/master"
