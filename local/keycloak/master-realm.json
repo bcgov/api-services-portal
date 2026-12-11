@@ -1566,12 +1566,12 @@
     },
     {
       "id": "e0d511ab-0711-4634-94e6-7d7f4e473113",
-      "username": "service-account-sdx-provisioner",
+      "username": "service-account-p2p-provisioner",
       "emailVerified": false,
       "enabled": true,
       "createdTimestamp": 1781066628919,
       "totp": false,
-      "serviceAccountClientId": "sdx-provisioner",
+      "serviceAccountClientId": "p2p-provisioner",
       "disableableCredentialTypes": [],
       "requiredActions": [],
       "notBefore": 0
@@ -2520,13 +2520,13 @@
           },
           {
             "id": "f2e764aa-c355-4e81-a5e6-e76ffb860100",
-            "name": "sdx-provisioner",
+            "name": "p2p-provisioner",
             "description": "",
             "type": "client",
             "logic": "POSITIVE",
             "decisionStrategy": "UNANIMOUS",
             "config": {
-              "clients": "[\"sdx-provisioner\"]"
+              "clients": "[\"p2p-provisioner\"]"
             }
           },
           {
@@ -2602,14 +2602,14 @@
           },
           {
             "id": "f2e764aa-c355-4e81-a5e6-e76ffb860000",
-            "name": "sdx-provisioner System.Manage",
+            "name": "p2p-provisioner System.Manage",
             "description": "",
             "type": "scope",
             "logic": "POSITIVE",
             "decisionStrategy": "UNANIMOUS",
             "config": {
               "scopes": "[\"System.Manage\"]",
-              "applyPolicies": "[\"sdx-provisioner\"]"
+              "applyPolicies": "[\"p2p-provisioner\"]"
             }
           }
         ],
@@ -3108,7 +3108,7 @@
     },
     {
       "id": "3d2de300-3078-4f20-bde3-fb621c9cfc2e",
-      "clientId": "sdx-provisioner",
+      "clientId": "p2p-provisioner",
       "name": "SDX Provisioner",
       "description": "",
       "rootUrl": "",

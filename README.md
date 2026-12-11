@@ -37,6 +37,10 @@ access to new SDX gateway namespaces and to authorize SDX gateway deletion. If
 unset or blank, it defaults to `p2p-provisioner`. Changing the setting does not
 rewrite existing Keycloak policies.
 
+Local Compose uses `p2p-provisioner`. Keycloak's startup import skips an
+existing realm. If you initialized the local realm before this change, rename
+the existing client to `p2p-provisioner` in Keycloak before restarting Compose.
+
 ### Cypress testing
 
 To run the Cypress test automation suite, run
