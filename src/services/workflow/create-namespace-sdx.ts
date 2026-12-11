@@ -34,7 +34,7 @@ export const SDX_DATA_PLANE = 'sdx-edge';
 
 // Client the provisioner authenticates as; it manages every SDX gateway.
 export const SDX_PROVISIONER_CLIENT_ID =
-  process.env.SDX_PROVISIONER_CLIENT_ID?.trim() || 'sdx-provisioner';
+  process.env.SDX_PROVISIONER_CLIENT_ID?.trim() || 'p2p-provisioner';
 
 /**
  * Arguments for creating a namespace for an organization.
