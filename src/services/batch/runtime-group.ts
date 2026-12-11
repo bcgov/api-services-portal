@@ -16,10 +16,54 @@ import { regExprValidation } from '../utils';
 import { Logger } from '../../logger';
 import { ProvisionerService } from '../provisioner';
 import { assertIsDefined } from '../../controllers/ioc/assert';
+import { NamespaceService } from '../org-groups';
+import { RuntimeGroupNamespace } from '../org-groups/types';
+import { getGwaProductEnvironment } from '../workflow/get-namespaces';
+import { ConflictError } from '../conflict-error';
 
 const logger = Logger('batch.runtime-group');
 
+type RuntimeGroupNamespaceService = Pick<
+  NamespaceService,
+  'listNamespacesByRuntimeGroup' | 'setPermittedDomains'
+>;
+
+type RuntimeGroupProvisioner = Pick<ProvisionerService, 'getGatewayResources'>;
+
+interface RuntimeGroupServiceDependencies {
+  namespaceServiceFactory?: (
+    context: Keystone
+  ) => Promise<RuntimeGroupNamespaceService>;
+  provisioner?: RuntimeGroupProvisioner;
+}
+
+function normalizeDomain(domain: string): string {
+  return domain.trim().toLowerCase().replace(/\.$/, '');
+}
+
+function endpointHostname(endpoint: string): string {
+  return normalizeDomain(new URL(endpoint).hostname);
+}
+
+function reconcileDomains(
+  domains: string[],
+  oldHostname: string,
+  newHostname: string,
+  keepOldHostname: boolean
+): string[] {
+  const reconciled = [...domains];
+  if (!reconciled.some((domain) => normalizeDomain(domain) === newHostname)) {
+    reconciled.push(newHostname);
+  }
+
+  return keepOldHostname
+    ? reconciled
+    : reconciled.filter((domain) => normalizeDomain(domain) !== oldHostname);
+}
+
 class RuntimeGroupService {
+  constructor(private dependencies: RuntimeGroupServiceDependencies = {}) {}
+
   validateRuntimeGroup = (name: string): void => {
     regExprValidation(
       '^[a-z0-9]{3,8}$',
@@ -30,27 +74,193 @@ class RuntimeGroupService {
 
   upsertRuntimeGroup = async (
     context: Keystone,
-    body: RuntimeGroup
+    body: RuntimeGroup,
+    existing?: KeystoneRuntimeGroup
   ): Promise<BatchResult> => {
+    const input = { ...body };
+
     // host should be based on a standard format for edge servers
-    body['host'] = `${body['name']}.${body['environment']}.servers.sdx`;
-    if (!body.sdxEndpoint) {
-      body[
+    input['host'] = `${input['name']}.${input['environment']}.servers.sdx`;
+    if (!input.sdxEndpoint) {
+      input[
         'sdxEndpoint'
-      ] = `https://${body['name']}.${body['environment']}.servers.sdx`;
+      ] = `https://${input['name']}.${input['environment']}.servers.sdx`;
     }
-    if (!body.consumerEndpoint) {
-      body[
+    if (!input.consumerEndpoint) {
+      input[
         'consumerEndpoint'
-      ] = `http://internal.${body['name']}.${body['environment']}.servers.sdx`;
+      ] = `http://internal.${input['name']}.${input['environment']}.servers.sdx`;
     }
 
+    if (
+      existing?.consumerEndpoint &&
+      endpointHostname(existing.consumerEndpoint) !==
+        endpointHostname(input.consumerEndpoint)
+    ) {
+      await this.synchronizeConsumerEndpoint(context, existing, input);
+    }
+
+    // The database update is intentionally last. If a namespace update or
+    // the database write fails, the old endpoint remains in the database and
+    // the whole idempotent reconciliation can be retried safely.
     return await syncRecordsThrowErrors(
       context,
       'RuntimeGroup',
       undefined,
-      body
+      input
     );
+  };
+
+  private createNamespaceService = async (
+    context: Keystone
+  ): Promise<RuntimeGroupNamespaceService> => {
+    if (this.dependencies.namespaceServiceFactory) {
+      return this.dependencies.namespaceServiceFactory(context);
+    }
+
+    const envCtx = await getGwaProductEnvironment(context, false);
+    const service = new NamespaceService(envCtx.issuerEnvConfig.issuerUrl);
+    await service.login(
+      envCtx.issuerEnvConfig.clientId,
+      envCtx.issuerEnvConfig.clientSecret
+    );
+    return service;
+  };
+
+  private getProvisioner = (): RuntimeGroupProvisioner =>
+    this.dependencies.provisioner ||
+    new ProvisionerService(process.env.PROVISIONER_URL!);
+
+  private synchronizeConsumerEndpoint = async (
+    context: Keystone,
+    existing: KeystoneRuntimeGroup,
+    input: RuntimeGroup
+  ): Promise<void> => {
+    const oldHostname = endpointHostname(existing.consumerEndpoint);
+    const newHostname = endpointHostname(input.consumerEndpoint);
+    const namespaceService = await this.createNamespaceService(context);
+    const runtimeGroups = await this.findRuntimeGroupsByName(
+      context,
+      existing.name
+    );
+    const hostedOrganizations = new Set(
+      existing.hostedOrganizations.map((organization) => organization.name)
+    );
+    const namespaces = (
+      await namespaceService.listNamespacesByRuntimeGroup(existing.name)
+    ).filter(
+      (namespace) =>
+        (namespace.name === existing.namespace ||
+          (namespace.org && hostedOrganizations.has(namespace.org))) &&
+        namespace.permDomains.some(
+          (domain) => normalizeDomain(domain) === oldHostname
+        )
+    );
+
+    await this.assertGatewaysHaveNoRoutes(namespaces, existing.environment);
+
+    for (const namespace of namespaces) {
+      const keepOldHostname = this.isHostnameStillRequired(
+        runtimeGroups,
+        existing,
+        input,
+        namespace,
+        oldHostname
+      );
+      const domains = reconcileDomains(
+        namespace.permDomains,
+        oldHostname,
+        newHostname,
+        keepOldHostname
+      );
+      const changed = await namespaceService.setPermittedDomains(
+        namespace.name,
+        domains
+      );
+      logger.debug(
+        '[synchronizeConsumerEndpoint] namespace=%s changed=%s old=%s new=%s',
+        namespace.name,
+        changed,
+        oldHostname,
+        newHostname
+      );
+    }
+  };
+
+  private assertGatewaysHaveNoRoutes = async (
+    namespaces: RuntimeGroupNamespace[],
+    environment: string
+  ): Promise<void> => {
+    const provisioner = this.getProvisioner();
+    const resources = await Promise.all(
+      namespaces.map((namespace) =>
+        provisioner.getGatewayResources(namespace.name, environment)
+      )
+    );
+    const gatewaysWithRoutes = namespaces
+      .filter((_namespace, index) =>
+        resources[index].some(
+          (resource: any) => resource.entity_name?.toLowerCase() === 'routes'
+        )
+      )
+      .map((namespace) => namespace.name);
+
+    if (gatewaysWithRoutes.length > 0) {
+      throw new ConflictError(
+        `Runtime group consumerEndpoint cannot be changed because gateway namespace${
+          gatewaysWithRoutes.length === 1 ? '' : 's'
+        } ${gatewaysWithRoutes.join(', ')} ${
+          gatewaysWithRoutes.length === 1 ? 'contains' : 'contain'
+        } routes. Active endpoint migration is not supported by this operation.`
+      );
+    }
+  };
+
+  private isHostnameStillRequired = (
+    runtimeGroups: KeystoneRuntimeGroup[],
+    existing: KeystoneRuntimeGroup,
+    input: RuntimeGroup,
+    namespace: RuntimeGroupNamespace,
+    oldHostname: string
+  ): boolean => {
+    const reservedDomains = (
+      process.env.SDX_RESERVED_DOMAINS
+        ? process.env.SDX_RESERVED_DOMAINS.split(',')
+        : ['pzgw.api.gov.bc.ca']
+    ).map(normalizeDomain);
+
+    if (reservedDomains.includes(oldHostname)) {
+      return true;
+    }
+
+    return runtimeGroups.some((runtimeGroup) => {
+      // Every environment publishes its pattern routes to the shared runtime-
+      // group gateway; subsystem gateways remain scoped to their organization.
+      const usesNamespace =
+        namespace.name === existing.namespace ||
+        (namespace.org &&
+          runtimeGroup.hostedOrganizations.some(
+            (organization) => organization.name === namespace.org
+          ));
+      if (!usesNamespace) {
+        return false;
+      }
+
+      const isUpdatedRecord =
+        runtimeGroup.id === existing.id ||
+        (runtimeGroup.name === existing.name &&
+          runtimeGroup.environment === existing.environment);
+      const consumerEndpoint = isUpdatedRecord
+        ? input.consumerEndpoint
+        : runtimeGroup.consumerEndpoint;
+      const host = isUpdatedRecord ? input.host : runtimeGroup.host;
+
+      return (
+        (consumerEndpoint &&
+          endpointHostname(consumerEndpoint) === oldHostname) ||
+        (host && normalizeDomain(host) === oldHostname)
+      );
+    });
   };
 
   listRuntimeGroupsByOrganization = async (
@@ -139,21 +349,22 @@ class RuntimeGroupService {
   checkRuntimeGroup = async (
     context: Keystone,
     org: string,
-    name: string
+    name: string,
+    environment: string
   ): Promise<KeystoneRuntimeGroup> => {
-    const rg = await this.findRuntimeGroupByUniqueName(context, name, true);
+    const runtimeGroups = await this.findRuntimeGroupsByName(context, name);
 
-    if (rg == null) {
+    if (runtimeGroups.length === 0) {
       return null;
     }
 
     assert.strictEqual(
-      rg.organization?.name === org,
+      runtimeGroups.every((rg) => rg.organization?.name === org),
       true,
       'Runtime Group not owned by organization'
     );
 
-    return rg;
+    return runtimeGroups.find((rg) => rg.environment === environment) || null;
   };
 
   findHostedRuntimeGroupsByName = async (
