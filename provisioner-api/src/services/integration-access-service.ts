@@ -391,6 +391,49 @@ export class IntegrationAccessService {
     );
   }
 
+  async buildAllowedAccessFromHeldRequest(
+    integrationId: string,
+    environment: string,
+    heldRequest: { submissionId: string; request: TNewIntegrationAccessRequest }
+  ): Promise<TIntegrationAccessRequest> {
+    const normalizedIntegrationId = requireNonBlank(integrationId, 'Integration ID');
+    const targetEnvironment = requireNonBlank(environment, 'Environment');
+    const resourceServers = new Map<string, TResourceServerAccess>();
+    for (const requested of normalizeRequestedServices(heldRequest.request)) {
+      if (requested.environment !== targetEnvironment) continue;
+
+      const service = await this.api.getOASService(requested.name);
+      validateRequestedService(requested, service);
+      const version = service.version;
+      if (typeof version !== 'string' || !version.trim()) {
+        throw new ConflictError(
+          `Catalog version for service '${requested.name}' is missing`
+        );
+      }
+      let server = resourceServers.get(requested.providerId);
+      if (!server) {
+        server = {
+          id: requested.providerId,
+          environment: targetEnvironment,
+          services: [],
+        };
+        resourceServers.set(requested.providerId, server);
+      }
+      server.services.push({
+        name: requested.name,
+        scopes: requested.scopes,
+        version,
+      });
+    }
+
+    return {
+      integrationId: normalizedIntegrationId,
+      clientId: heldRequest.request.clientId.trim(),
+      submissionId: heldRequest.submissionId,
+      resourceServers: Array.from(resourceServers.values()),
+    };
+  }
+
   /**
    * Builds the complete allowed-services callback for one integration across
    * every SDX environment.

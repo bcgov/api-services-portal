@@ -160,6 +160,19 @@ test('partner API documents the callback path implemented by CSS', async () => {
   }
 });
 
+test('partner OpenAPI documents both sources of pending allowed services', async () => {
+  const { app } = await partnerApp();
+  try {
+    await app.ready();
+    const spec = app.swagger() as any;
+    const status = spec.paths['/integrations/{integrationId}/allowed-services']
+      .get.parameters.find(({ name }: { name: string }) => name === 'status');
+    assert.match(status.description, /awaiting provider approval or held for consumer onboarding/);
+  } finally {
+    await app.close();
+  }
+});
+
 test('internal listener documents onboarding complete', async () => {
   const app = await buildApp();
   try {

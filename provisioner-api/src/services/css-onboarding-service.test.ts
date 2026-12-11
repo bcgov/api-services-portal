@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { OAuthClient } from '../clients/oauth.js';
 import type {
+  ConnectionRequest,
   ConnectionRequestInput,
   ServiceCatalogEntry,
   SubsystemEntry,
@@ -109,7 +110,7 @@ function accessRequest(
   };
 }
 
-function setup() {
+function setup(connections: ConnectionRequest[] = []) {
   const tasks = new Map<string, TaskFeedRecord>();
   const puts: TaskFeedRecord[] = [];
   const writes: Array<{ org: string; input: ConnectionRequestInput }> = [];
@@ -117,6 +118,7 @@ function setup() {
   const catalogReads: string[] = [];
   let connectionReads = 0;
   let subsystemLookups = 0;
+  let catalogSubsystemLookups = 0;
   let rejectProcessedWrites = false;
   let registration: 'registered' | 'unregistered' = 'unregistered';
 
@@ -141,14 +143,15 @@ function setup() {
     },
     listConnections: async () => {
       connectionReads += 1;
-      return [];
+      return connections;
     },
     upsertConnection: async (org: string, input: ConnectionRequestInput) => {
       writes.push({ org, input });
       return { status: 200, result: 'created' };
     },
     listCatalogSubsystems: async () => {
-      throw new Error('catalog subsystem lookup is not used by onboarding');
+      catalogSubsystemLookups += 1;
+      return registration === 'registered' ? [subsystem] : [];
     },
   };
 
@@ -198,8 +201,12 @@ function setup() {
     writes,
     activities,
     catalogReads,
+    catalog,
     get connectionReads() {
       return connectionReads;
+    },
+    get catalogSubsystemLookups() {
+      return catalogSubsystemLookups;
     },
     get subsystemLookups() {
       return subsystemLookups;
@@ -518,4 +525,171 @@ test('complete without a task returns 404', async () => {
     /not found/
   );
   assert.equal(ctx.writes.length, 0);
+});
+
+
+test('pending allowed access lists a held integration before registration', async () => {
+  const { controller, tasks } = setup();
+  const { submissionId } = await controller.createIntegrationAccessRequest({
+    integrationId: 'integration-a',
+    request: accessRequest(['service-a']),
+  });
+  const query = { integrationClientId: 'integration-a', environment: 'dev' };
+
+  assert.deepEqual(
+    await controller.getIntegrationAllowedServices({ ...query, status: 'pending' }),
+    {
+      integrationId: 'integration-a',
+      clientId: 'oauth-client-a',
+      submissionId,
+      resourceServers: [{
+        id: 'provider-a',
+        environment: 'dev',
+        services: [{ name: 'service-a', scopes: ['read'], version: '1.0.0' }],
+      }],
+    }
+  );
+  assert.deepEqual(
+    (await controller.getIntegrationAllowedServices({
+      ...query, environment: 'test', status: 'pending',
+    })).resourceServers,
+    []
+  );
+  await expectStatus(
+    controller.getIntegrationAllowedServices({ ...query, status: 'approved' }),
+    400,
+    /not found/
+  );
+  await expectStatus(
+    controller.getIntegrationAllowedServices({
+      ...query, integrationClientId: 'integration-b', status: 'pending',
+    }),
+    400,
+    /not found/
+  );
+  const task = tasks.get('css-onboarding:integration-a')!;
+  tasks.set(task.ref, { ...task, status: 'processed' });
+  await expectStatus(
+    controller.getIntegrationAllowedServices({ ...query, status: 'pending' }),
+    400,
+    /not found/
+  );
+});
+
+test('pending allowed access reads the hold directly until onboarding is processed', async () => {
+  const ctx = setup([{
+    id: 'connection-a',
+    clientId: subsystem.clientId,
+    serviceId: 'service-a',
+    environment: 'dev',
+    isApproved: false,
+    requesterDetails: {
+      submissionId: 'submission-100-a',
+      requester: { name: 'Jane Doe', email: 'jane@example.gov.bc.ca' },
+      scopes: ['write'],
+      client: {
+        integrationId: 'integration-a', clientId: 'oauth-client-a', privacyZone: 'citizen',
+      },
+      service: { clientId: 'provider-a', privacyZone: 'health', version: '1.0.0' },
+    },
+  }]);
+  const { submissionId } = await ctx.controller.createIntegrationAccessRequest({
+    integrationId: 'integration-a',
+    request: accessRequest(),
+  });
+  ctx.register();
+  const query = { integrationClientId: 'integration-a', environment: 'dev' };
+  const pending = await ctx.controller.getIntegrationAllowedServices({
+    ...query, status: 'pending',
+  });
+  assert.deepEqual(pending.resourceServers[0].services, [
+    { name: 'service-a', scopes: ['read'], version: '1.0.0' },
+    { name: 'service-b', scopes: ['read'], version: '1.0.0' },
+  ]);
+  assert.equal(pending.submissionId, submissionId);
+  assert.equal(ctx.catalogSubsystemLookups, 0);
+  assert.equal(ctx.connectionReads, 0);
+
+  const task = ctx.tasks.get('css-onboarding:integration-a')!;
+  ctx.tasks.set(task.ref, { ...task, status: 'processed' });
+  const submitted = await ctx.controller.getIntegrationAllowedServices({
+    ...query, status: 'pending',
+  });
+  assert.deepEqual(submitted.resourceServers[0].services, [
+    { name: 'service-a', scopes: ['write'], version: '1.0.0' },
+  ]);
+
+  const approved = await ctx.controller.getIntegrationAllowedServices({
+    ...query, status: 'approved',
+  });
+  assert.deepEqual(approved.resourceServers, []);
+});
+
+
+test('pending allowed access surfaces existing errors for invalid held services', async () => {
+  const { controller, catalog } = setup();
+  const request = accessRequest();
+  request.resourceServers[0].services[1].version = '1.0.0';
+  await controller.createIntegrationAccessRequest({
+    integrationId: 'integration-a',
+    request,
+  });
+  const query = {
+    integrationClientId: 'integration-a',
+    environment: 'dev',
+    status: 'pending',
+  } as const;
+
+  catalog['service-b'].version = '2.0.0';
+  await expectStatus(
+    controller.getIntegrationAllowedServices(query),
+    400,
+    /does not match catalog version/
+  );
+
+  catalog['service-b'].version = '1.0.0';
+  catalog['service-b'].operations = [];
+  await expectStatus(
+    controller.getIntegrationAllowedServices(query),
+    400,
+    /does not exist in the specification/
+  );
+
+  catalog['service-a'].version = '';
+  await expectStatus(
+    controller.getIntegrationAllowedServices(query),
+    409,
+    /Catalog version for service 'service-a' is missing/
+  );
+});
+
+test('pending allowed access rejects conflicting versions in a stored hold', async () => {
+  const { controller, tasks } = setup();
+  const ref = 'css-onboarding:integration-a';
+  const request = accessRequest();
+  request.resourceServers[0].services.push(
+    { name: 'service-b', scopes: ['read'], version: '1.0.0' },
+    { name: 'service-b', scopes: ['read'], version: '2.0.0' }
+  );
+  tasks.set(ref, {
+    ref,
+    type: 'integrationAccessRequest-subsystemLinking',
+    status: 'pending',
+    title: 'Onboard integration-a',
+    jsonBlob: {
+      integrationId: 'integration-a',
+      submissionId: 'submission-100-a',
+      request,
+    },
+  });
+
+  await expectStatus(
+    controller.getIntegrationAllowedServices({
+      integrationClientId: 'integration-a',
+      environment: 'dev',
+      status: 'pending',
+    }),
+    400,
+    /conflicting versions/
+  );
 });

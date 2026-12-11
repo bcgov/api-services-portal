@@ -103,6 +103,20 @@ export class CssOnboardingService {
     return { submissionId: normalizedSubmissionId, results };
   }
 
+  async getHeldAccessRequest(integrationId: string) {
+    const id = requireNonBlank(integrationId, 'Integration ID');
+    const task = await this.feed.getTaskByRef(cssOnboardingTaskRef(id));
+    if (task?.type !== CSS_ONBOARDING_TASK_TYPE || task.status !== 'pending') {
+      return undefined;
+    }
+
+    const { submissionId, request, results } = readOnboardingBlob(
+      task.jsonBlob,
+      id
+    );
+    return results ? undefined : { submissionId, request };
+  }
+
   async complete(integrationId: string): Promise<OnboardingCompletion> {
     const normalizedIntegrationId = requireNonBlank(
       integrationId,

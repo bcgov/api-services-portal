@@ -13,14 +13,14 @@ const ENVIRONMENT_DESC =
   'Target environment (for example `dev`, `test`, or `prod`) the subsystems are scoped to.';
 const CLIENT_ID_DESC = 'Identifier of the OAuth Integration Client ID';
 const STATUS_DESC =
-  'Filters the returned services to those with the given access status.';
+  '`pending` returns services awaiting provider approval or held for consumer onboarding. `approved` returns services approved by the provider.';
 
 const INTEGRATION_ID_DESC =
   'Identifier of the integration that allowed-services should be filtered or provisioned for.';
 
 const AllowedServicesResponse = Type.Ref(IntegrationAccessRequest, {
   description:
-    'Allowed-service grants currently provisioned for the subsystem.',
+    'Services matching the requested environment and access status.',
   examples: [
     {
       submissionId: '9f3c2f3a-1c1e-4c79-8e34-9f6f2b6b9d8a',
@@ -79,7 +79,7 @@ export const registerIntegrationAccessRoutes: FastifyPluginAsyncTypebox =
           summary: 'List allowed access',
           operationId: 'getSubsystemAllowedServices',
           description:
-            'Returns integration access filtered by environment and approval status. Unknown integrations or invalid query values return 400; a known integration without matching connections returns an empty grant; conflicting connection identity or scopes no longer declared by the catalog return 409. Upstream failures return 502. Provider approval is sufficient for an approved grant regardless of activation; activation controls runtime routing. Approved versions remain pinned to the reviewed version.',
+            'Returns integration access filtered by environment and status. A pending lookup returns services from the pending onboarding hold when one exists. Otherwise it returns connections awaiting provider approval. Invalid held service details return 400. Unknown integrations without a pending hold, unregistered integrations queried for approved access, and invalid query values return 400. A known integration without matching services returns an empty grant; conflicting connection identity, missing catalog versions, or scopes no longer declared for connections return 409. Upstream failures return 502. Provider approval is sufficient for an approved grant regardless of activation; activation controls runtime routing. Approved versions remain pinned to the reviewed version.',
           security,
           params: Type.Object({
             integrationId: Type.String({
