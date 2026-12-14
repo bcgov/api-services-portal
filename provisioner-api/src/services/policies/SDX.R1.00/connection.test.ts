@@ -235,6 +235,43 @@ test('connection changes evaluate submitted resources without reapplying default
           'Submitted resources must remain unchanged'
         );
       }
+
+      const consumerIntegrationClientId = structuredClone(connection);
+      consumerIntegrationClientId.clientResources.gatewayPatterns[
+        'sdx-p2p-consumer-access.r1'
+      ].integrationClientId = 'caller-supplied-client';
+      const providerTokenExchange = structuredClone(connection);
+      providerTokenExchange.serviceResources.gatewayPatterns[
+        'sdx-p2p-provider.r1'
+      ].upgrades.tokenExchange = {
+        clientId: 'caller-supplied-client',
+      };
+      for (const customized of [
+        consumerIntegrationClientId,
+        providerTokenExchange,
+      ]) {
+        const before = structuredClone(customized);
+        generated = 0;
+        await assert.rejects(
+          evaluator.buildResourcesUsingConnectionRequest(
+            'connection-1',
+            action,
+            service,
+            customized
+          ),
+          /not allowed by 'SDX.R1.00' policy/
+        );
+        assert.equal(
+          generated,
+          0,
+          'Policy rejection must precede resource generation'
+        );
+        assert.deepEqual(
+          customized,
+          before,
+          'Submitted resources must remain unchanged'
+        );
+      }
     }
     // Deletion remains possible even if the stored connection no longer meets policy.
     const removed = structuredClone(connection);

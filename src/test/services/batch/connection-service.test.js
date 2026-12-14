@@ -645,6 +645,54 @@ describe('ConnectionService', () => {
       }
     );
 
+    it('passes an explicit token exchange deletion through with sibling upgrades intact', async () => {
+      const storedUpgrades = {
+        token: { allowedAud: 'managed-audience' },
+        acl: { allow: ['managed-client'] },
+        tokenExchange: { clientId: 'managed-client' },
+        sign: { value: 'custom-signing' },
+      };
+      getRecords.mockResolvedValue([
+        {
+          id: '1',
+          policyVersion: 'SDX.R1.00',
+          isApproved: true,
+          clientResources: JSON.stringify({
+            gatewayPatterns: {
+              'sdx-p2p-consumer.r1': {
+                upgrades: storedUpgrades,
+              },
+            },
+          }),
+        },
+      ]);
+      const clientResources = {
+        gatewayPatterns: {
+          'sdx-p2p-consumer.r1': {
+            upgrades: { ...storedUpgrades },
+          },
+        },
+      };
+      delete clientResources.gatewayPatterns['sdx-p2p-consumer.r1'].upgrades
+        .tokenExchange;
+
+      await new ConnectionService().upsertConnection(
+        context,
+        'ministry-of-client',
+        input({ clientResources })
+      );
+
+      const submittedUpgrades =
+        syncRecordsThrowErrors.mock.calls[0][3].proposedConfiguration
+          .clientResources.gatewayPatterns['sdx-p2p-consumer.r1'].upgrades;
+      expect(submittedUpgrades).toEqual({
+        token: storedUpgrades.token,
+        acl: storedUpgrades.acl,
+        sign: storedUpgrades.sign,
+      });
+      expect(submittedUpgrades).not.toHaveProperty('tokenExchange');
+    });
+
     it('keeps null resources unchanged on an existing R1 connection', async () => {
       getRecords.mockResolvedValue([
         {
