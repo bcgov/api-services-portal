@@ -15,8 +15,101 @@ jest.mock('../../services/provisioner/provisioner-service', () => ({
 }));
 
 const config = require('../../lists/ConnectionRequest');
+const {
+  ProvisionerService,
+} = require('../../services/provisioner/provisioner-service');
+const { IssuerMisconfigError } = require('../../services/issuerMisconfigError');
 
 describe('ConnectionRequest lifecycle guardrails', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('validates a proposed configuration before it is saved', async () => {
+    const validateConnectionRequest = jest.fn().mockResolvedValue({
+      valid: true,
+    });
+    ProvisionerService.mockImplementation(() => ({
+      validateConnectionRequest,
+    }));
+    const addValidationError = jest.fn();
+    const proposedConfiguration = JSON.stringify({
+      clientResources: {
+        gatewayPatterns: {
+          'sdx-p2p-consumer.r1': { upgrades: {} },
+        },
+      },
+    });
+
+    await config.hooks.validateInput({
+      operation: 'update',
+      existingItem: {
+        clientId: 'client-1',
+        serviceId: 'service-1',
+        policyVersion: 'SDX.R1.00',
+        environment: 'dev',
+        isApproved: true,
+        requesterDetails: JSON.stringify({ scopes: ['read'] }),
+        clientResources: JSON.stringify({ approved: 'client' }),
+        serviceResources: JSON.stringify({ approved: 'service' }),
+      },
+      originalInput: { proposedConfiguration },
+      resolvedData: { proposedConfiguration },
+      addValidationError,
+    });
+
+    expect(validateConnectionRequest).toHaveBeenCalledWith({
+      clientId: 'client-1',
+      serviceId: 'service-1',
+      policyVersion: 'SDX.R1.00',
+      environment: 'dev',
+      isApproved: true,
+      requesterDetails: { scopes: ['read'] },
+      clientResources: {
+        gatewayPatterns: {
+          'sdx-p2p-consumer.r1': { upgrades: {} },
+        },
+      },
+      serviceResources: { approved: 'service' },
+    });
+    expect(addValidationError).not.toHaveBeenCalled();
+  });
+
+  it('returns the provisioner policy rejection as a validation error', async () => {
+    const policyError = new IssuerMisconfigError({
+      reason: 'Bad request',
+      description:
+        "Connection request change not allowed by 'SDX.R1.00' policy",
+      status: '400 Bad Request',
+      statusCode: 400,
+    });
+    ProvisionerService.mockImplementation(() => ({
+      validateConnectionRequest: jest.fn().mockRejectedValue(policyError),
+    }));
+    const addValidationError = jest.fn();
+
+    await config.hooks.validateInput({
+      operation: 'update',
+      existingItem: {
+        clientId: 'client-1',
+        serviceId: 'service-1',
+        policyVersion: 'SDX.R1.00',
+        environment: 'dev',
+        isApproved: true,
+        requesterDetails: '{}',
+        clientResources: '{}',
+        serviceResources: '{}',
+      },
+      originalInput: { isActive: true },
+      resolvedData: { isActive: true },
+      addValidationError,
+    });
+
+    expect(addValidationError).toHaveBeenCalledWith(
+      "Connection policy validation failed: [400] Connection request change not allowed by 'SDX.R1.00' policy"
+    );
+  });
+
   it('requires explicit lifecycle actions for activity changes', async () => {
     await expect(
       config.hooks.resolveInput({

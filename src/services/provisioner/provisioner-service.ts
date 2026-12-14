@@ -44,6 +44,43 @@ export class ProvisionerService {
     this.provisionerUrl = provisionerUrl;
   }
 
+  public async validateConnectionRequest(
+    connection: ConnectionRequest
+  ): Promise<{ valid: true }> {
+    const payload = this.connectionRequestPayload(connection);
+    logger.debug('Calling %s', `${this.provisionerUrl}/connections/validate`);
+
+    return await fetch(`${this.provisionerUrl}/connections/validate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+      .then(checkStatus)
+      .then((r) => r.json())
+      .then((r) => r as { valid: true });
+  }
+
+  private connectionRequestPayload(connection: ConnectionRequest) {
+    const parseResource = (value: unknown) =>
+      typeof value === 'string' ? JSON.parse(value) : value;
+    const provisionerStatus = parseResource(connection.provisionerStatus) || {};
+    const lifecycleIntent = parseResource(connection.lifecycleIntent) || {};
+    return {
+      clientId: connection.clientId,
+      serviceId: connection.serviceId,
+      policyVersion: connection.policyVersion,
+      environment: connection.environment,
+      isApproved: connection.isApproved,
+      requesterDetails: parseResource(connection.requesterDetails),
+      clientResources: parseResource(connection.clientResources),
+      serviceResources: parseResource(connection.serviceResources),
+      operationId: provisionerStatus.operationId,
+      lifecycleAction: lifecycleIntent.action,
+    };
+  }
+
   public async postPatterns(
     pattern: string,
     parameters: { [key: string]: any },
@@ -131,26 +168,7 @@ export class ProvisionerService {
     let body: string | undefined;
     const request = (async () => {
       try {
-        const provisionerStatus =
-          typeof connection.provisionerStatus === 'string'
-            ? JSON.parse(connection.provisionerStatus || '{}')
-            : connection.provisionerStatus || {};
-        const lifecycleIntent =
-          typeof connection.lifecycleIntent === 'string'
-            ? JSON.parse(connection.lifecycleIntent || '{}')
-            : connection.lifecycleIntent || {};
-        const payload = {
-          clientId: connection.clientId,
-          serviceId: connection.serviceId,
-          policyVersion: connection.policyVersion,
-          environment: connection.environment,
-          isApproved: connection.isApproved,
-          requesterDetails: JSON.parse(connection.requesterDetails),
-          clientResources: JSON.parse(connection.clientResources),
-          serviceResources: JSON.parse(connection.serviceResources),
-          operationId: provisionerStatus.operationId,
-          lifecycleAction: lifecycleIntent.action,
-        };
+        const payload = this.connectionRequestPayload(connection);
 
         logger.debug(
           'Calling %s',

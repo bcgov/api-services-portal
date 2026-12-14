@@ -11,6 +11,10 @@ const {
   parseJsonObject,
 } = require('../services/batch/connection-lifecycle');
 const {
+  IssuerMisconfigError,
+  clientMessageForIssuerMisconfig,
+} = require('../services/issuerMisconfigError');
+const {
   updateConnectionProvisionerStatus,
 } = require('../services/batch/connection-status');
 const { recordActivityWithBlob } = require('../services/keystone/activity');
@@ -145,6 +149,59 @@ const startsLifecycleOperation = (
   return Boolean(active);
 };
 
+const POLICY_FIELDS = [
+  'clientId',
+  'serviceId',
+  'policyVersion',
+  'environment',
+  'isApproved',
+  'requesterDetails',
+  'clientResources',
+  'serviceResources',
+];
+const POLICY_CONFIGURATION_FIELDS = new Set([
+  'policyVersion',
+  'environment',
+  'isApproved',
+  'requesterDetails',
+  'clientResources',
+  'serviceResources',
+]);
+
+const connectionForPolicyValidation = (
+  existingItem,
+  originalInput,
+  resolvedData
+) => {
+  const persisted = { ...(existingItem || {}), ...(resolvedData || {}) };
+  const proposal =
+    originalInput && 'proposedConfiguration' in originalInput
+      ? parseJsonObject(resolvedData.proposedConfiguration)
+      : {};
+  const candidate = { ...persisted, ...proposal };
+  return Object.fromEntries(
+    POLICY_FIELDS.map((field) => [
+      field,
+      ['requesterDetails', 'clientResources', 'serviceResources'].includes(
+        field
+      )
+        ? parseJsonObject(candidate[field])
+        : candidate[field],
+    ])
+  );
+};
+
+const shouldValidatePolicy = (operation, originalInput, candidate) =>
+  candidate.isApproved === true &&
+  (operation === 'create' ||
+    (originalInput &&
+      (originalInput.isActive === true ||
+        Object.keys(parseJsonObject(originalInput.proposedConfiguration))
+          .length > 0 ||
+        Object.keys(originalInput).some((field) =>
+          POLICY_CONFIGURATION_FIELDS.has(field)
+        ))));
+
 /*
 Connection Request : For SDX this manages the lifecycle of a connection
 between a consumer and provider.
@@ -249,6 +306,42 @@ module.exports = {
   access: EnforcementPoint,
   plugins: [atTracking()],
   hooks: {
+    validateInput: async ({
+      operation,
+      existingItem,
+      originalInput,
+      resolvedData,
+      addValidationError,
+    }) => {
+      const candidate = connectionForPolicyValidation(
+        existingItem,
+        originalInput,
+        resolvedData
+      );
+      if (!shouldValidatePolicy(operation, originalInput, candidate)) {
+        return;
+      }
+
+      try {
+        await new ProvisionerService(
+          process.env.PROVISIONER_URL
+        ).validateConnectionRequest(candidate);
+      } catch (err) {
+        logger.error('Connection policy validation failed: %s', err);
+        if (err instanceof IssuerMisconfigError) {
+          addValidationError(
+            `Connection policy validation failed: ${clientMessageForIssuerMisconfig(
+              err.errors[0]
+            )}`
+          );
+        } else {
+          addValidationError(
+            'Connection policy validation could not be completed. Try again or contact support if the problem persists.'
+          );
+        }
+      }
+    },
+
     resolveInput: async ({
       context,
       operation,

@@ -3,6 +3,7 @@ import type {
   TConnectionChangeRequest,
   TConnectionChangeResponse,
   TConnectionDefaultsResponse,
+  TConnectionValidationResponse,
   TResourceResult,
 } from '../schemas/resources.js';
 import { FastifyBaseLogger } from 'fastify/types/logger.js';
@@ -17,6 +18,25 @@ export class ConnectionsController {
     private readonly services: Services,
     private readonly logger?: FastifyBaseLogger
   ) {}
+
+  async validateConnectionRequest(
+    connectionRequest: TConnectionChangeRequest
+  ): Promise<TConnectionValidationResponse> {
+    const service = await this.services.sdxMember.getSubsystemService(
+      connectionRequest.serviceId
+    );
+    const {
+      operationId: _operationId,
+      lifecycleAction: _lifecycleAction,
+      ...policyConnectionRequest
+    } = connectionRequest;
+    await this.services.patternsEvaluator.validateConnectionRequest(
+      'apply',
+      service,
+      policyConnectionRequest
+    );
+    return { valid: true };
+  }
 
   async onConnectionRequestChange(
     id: string,

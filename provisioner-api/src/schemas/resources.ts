@@ -232,6 +232,17 @@ export const ConnectionChangeResponse = Type.Object(
   }
 );
 
+export const ConnectionValidationResponse = Type.Object(
+  {
+    valid: Type.Literal(true),
+  },
+  {
+    $id: 'ConnectionValidationResponse',
+    additionalProperties: false,
+    examples: [{ valid: true }],
+  }
+);
+
 export const ApplyResourcesResponse = Type.Object(
   {
     applied: Type.Integer({
@@ -418,6 +429,9 @@ export type TApplyResourcesRequest = Static<typeof ApplyResourcesRequest>;
 export type TApplyResourcesResponse = Static<typeof ApplyResourcesResponse>;
 export type TConnectionChangeRequest = Static<typeof ConnectionChangeRequest>;
 export type TConnectionChangeResponse = Static<typeof ConnectionChangeResponse>;
+export type TConnectionValidationResponse = Static<
+  typeof ConnectionValidationResponse
+>;
 export type TConnectionDefaultsResponse = Static<
   typeof ConnectionDefaultsResponse
 >;
@@ -429,6 +443,7 @@ export const resourceSchemas = [
   ApplyResourcesResponse,
   ConnectionChangeRequest,
   ConnectionChangeResponse,
+  ConnectionValidationResponse,
   ConnectionDefaultsResponse,
   ApplyPatternRequest,
   GatewayResource,

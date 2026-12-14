@@ -41,6 +41,7 @@ function setup(
   const activity: any[] = [];
   const dispatches: any[] = [];
   const policyRequests: any[] = [];
+  const validationRequests: any[] = [];
   const services = {
     sdxMember: {
       getSubsystemService: async () => service,
@@ -66,6 +67,9 @@ function setup(
         }),
     },
     patternsEvaluator: {
+      validateConnectionRequest: async (...args: unknown[]) => {
+        validationRequests.push(args);
+      },
       buildResourcesUsingConnectionRequest: async (
         _id: string,
         _action: string,
@@ -103,8 +107,28 @@ function setup(
     activity,
     dispatches,
     policyRequests,
+    validationRequests,
   };
 }
+
+test('validate evaluates policy without dispatching or updating status', async () => {
+  const { controller, validationRequests, dispatches, statusUpdates } = setup();
+
+  const response = await controller.validateConnectionRequest({
+    ...connectionRequest,
+    lifecycleAction: 'activate',
+  });
+
+  assert.deepEqual(response, { valid: true });
+  assert.equal(validationRequests.length, 1);
+  assert.equal(validationRequests[0][0], 'apply');
+  assert.equal(validationRequests[0][1], service);
+  assert.equal(validationRequests[0][2].clientId, 'client-1');
+  assert.equal(validationRequests[0][2].operationId, undefined);
+  assert.equal(validationRequests[0][2].lifecycleAction, undefined);
+  assert.deepEqual(dispatches, []);
+  assert.deepEqual(statusUpdates, []);
+});
 
 test('apply writes pending and provisioned statuses', async () => {
   const { controller, statusUpdates, policyRequests } = setup();

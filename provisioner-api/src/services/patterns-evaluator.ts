@@ -90,95 +90,16 @@ export class PatternsEvaluatorService {
     service: ServiceCatalogEntry,
     connection: ConnectionRequestInput
   ): Promise<PatternOutput[]> {
-    if (connection.environment !== service.environment) {
-      throw new BadRequestError(
-        `Connection request environment '${connection.environment}' does not match service environment '${service.environment}'`
-      );
-    }
-
-    const effectiveConnection = connection;
-
     // Evaluate submitted resources for preview, apply and diff
     // actions, not for delete
     if (action !== 'delete') {
-      const environmentConfig = loadEnvironments()[connection.environment];
-      const managedApplicationScopes =
-        connection.policyVersion === 'SDX.R1.00'
-          ? managedApplicationScopesForEnvironment(
-              await this.sdx.listCatalogScopes(),
-              connection.environment
-            )
-          : undefined;
-      const preflightContext = {
-        environment: connection.environment,
-        environmentConfig,
-        service,
-        requesterDetails: connection.requesterDetails,
-        managedApplicationScopes,
-      };
-      this.policyService.preflightConnectionRequest(
-        connection.policyVersion || '',
-        preflightContext
-      );
-      // Defaults are generated for new requests. Updates must reach Cedar
-      // unchanged so missing required settings are rejected, not restored.
-
-      const combinedScopes = [
-        ...(effectiveConnection.requesterDetails?.scopes || []),
-      ];
-      if (effectiveConnection.requesterDetails?.service?.privacyZone) {
-        combinedScopes.push(
-          effectiveConnection.requesterDetails.service.privacyZone
-        );
-      }
-
-      const {
-        provisionerStatus: _provisionerStatus,
-        proposedConfiguration: _proposedConfiguration,
-        lifecycleIntent: _lifecycleIntent,
-        ...policyConnection
-      } = effectiveConnection;
-      const policyContext = {
-        ...policyConnection,
-        combinedScopes,
-        action,
-        globals: {
-          environment: environmentConfig,
-          // R0's schema does not declare this field. Cedar rejects the whole
-          // request when it is present, so only R1 receives it.
-          ...(managedApplicationScopes
-            ? { managedApplicationScopes }
-            : {}),
-        },
-      };
-
-      this.logger?.debug('Evaluting policy with %j', policyContext);
-
-      // run the policy check
-      const policyResult = this.policyService.validateConnectionRequest(
-        effectiveConnection.policyVersion || '',
-        policyContext
-      );
-
-      if (!policyResult.allowed) {
-        this.logger?.error('Policy check failed: %j', policyResult);
-        throw withDetails(
-          new BadRequestError(
-            `Connection request change not allowed by '${effectiveConnection.policyVersion}' policy`
-          ),
-          {
-            reason: policyResult,
-          }
-        );
-      }
-
-      this.logger?.debug('Policy check passed: %j', policyResult);
+      await this.validateConnectionRequest(action, service, connection);
     }
 
     // use the gateway patterns to create the resources
     const gatewayPatterns = {
-      ...(effectiveConnection.clientResources?.gatewayPatterns as any),
-      ...(effectiveConnection.serviceResources?.gatewayPatterns as any),
+      ...(connection.clientResources?.gatewayPatterns as any),
+      ...(connection.serviceResources?.gatewayPatterns as any),
     };
 
     this.logger?.debug(
@@ -209,6 +130,78 @@ export class PatternsEvaluatorService {
     }
 
     return results;
+  }
+
+  async validateConnectionRequest(
+    action: 'preview' | 'apply' | 'diff',
+    service: ServiceCatalogEntry,
+    connection: ConnectionRequestInput
+  ): Promise<void> {
+    if (connection.environment !== service.environment) {
+      throw new BadRequestError(
+        `Connection request environment '${connection.environment}' does not match service environment '${service.environment}'`
+      );
+    }
+
+    const environmentConfig = loadEnvironments()[connection.environment];
+    const managedApplicationScopes =
+      connection.policyVersion === 'SDX.R1.00'
+        ? managedApplicationScopesForEnvironment(
+            await this.sdx.listCatalogScopes(),
+            connection.environment
+          )
+        : undefined;
+    this.policyService.preflightConnectionRequest(
+      connection.policyVersion || '',
+      {
+        environment: connection.environment,
+        environmentConfig,
+        service,
+        requesterDetails: connection.requesterDetails,
+        managedApplicationScopes,
+      }
+    );
+
+    // Defaults are generated for new requests. Updates must reach Cedar
+    // unchanged so missing required settings are rejected, not restored.
+    const combinedScopes = [...(connection.requesterDetails?.scopes || [])];
+    if (connection.requesterDetails?.service?.privacyZone) {
+      combinedScopes.push(connection.requesterDetails.service.privacyZone);
+    }
+
+    const {
+      provisionerStatus: _provisionerStatus,
+      proposedConfiguration: _proposedConfiguration,
+      lifecycleIntent: _lifecycleIntent,
+      ...policyConnection
+    } = connection;
+    const policyContext = {
+      ...policyConnection,
+      combinedScopes,
+      action,
+      globals: {
+        environment: environmentConfig,
+        // R0's schema does not declare this field. Cedar rejects the whole
+        // request when it is present, so only R1 receives it.
+        ...(managedApplicationScopes ? { managedApplicationScopes } : {}),
+      },
+    };
+
+    this.logger?.debug('Evaluating policy with %j', policyContext);
+    const policyResult = this.policyService.validateConnectionRequest(
+      connection.policyVersion || '',
+      policyContext
+    );
+    if (!policyResult.allowed) {
+      this.logger?.error('Policy check failed: %j', policyResult);
+      throw withDetails(
+        new BadRequestError(
+          `Connection request change not allowed by '${connection.policyVersion}' policy`
+        ),
+        { reason: policyResult }
+      );
+    }
+    this.logger?.debug('Policy check passed: %j', policyResult);
   }
 
   /**
