@@ -403,13 +403,13 @@ export class IntegrationAccessService {
       if (requested.environment !== targetEnvironment) continue;
 
       const service = await this.api.getOASService(requested.name);
-      validateRequestedService(requested, service);
       const version = service.version;
       if (typeof version !== 'string' || !version.trim()) {
         throw new ConflictError(
           `Catalog version for service '${requested.name}' is missing`
         );
       }
+      validateRequestedService(requested, service);
       let server = resourceServers.get(requested.providerId);
       if (!server) {
         server = {
