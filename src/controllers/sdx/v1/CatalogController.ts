@@ -19,6 +19,11 @@ import {
   removeEmpty,
   removeKeys,
 } from '../../../batch/feed-worker';
+import {
+  CatalogServiceDetail,
+  getCatalogOrganization,
+  getCatalogServices,
+} from '../../../services/gateway-patterns/catalog-details';
 import { getOrgActivity } from '../../../services/keystone/activity';
 import { transformActivity } from '../../../services/workflow';
 import { ActivityDetail } from '../../v3/types-extra';
@@ -119,20 +124,15 @@ export class CatalogController extends Controller {
   @OperationId('organization-get')
   public async getOrganization(
     @Path('name') name: string,
-    @Query('includeAccess') includeAccess: boolean = false
+    @Query('includeAccess') includeAccess: boolean = false,
+    @Query() includeSubsystems: boolean = false
   ): Promise<any> {
     const ctx = this.keystone.sudo();
-    const orgs = await getOrganizations(ctx);
-    const match = orgs.find((o) => o.name === name);
-    assert.strictEqual(typeof match === 'undefined', false, 'Organization not found');
-
-    const result: any = {
-      name: match!.name,
-      title: match!.title,
-      description: match!.description,
-      publicBodyId: match!.publicBodyId,
-      member: getOrganizationMemberDetails(match!.tags),
-    };
+    const result: any = await getCatalogOrganization(
+      ctx,
+      name,
+      includeSubsystems
+    );
 
     if (includeAccess) {
       const prodEnv = await getGwaProductEnvironment(ctx, false);
@@ -205,8 +205,9 @@ export class CatalogController extends Controller {
   @OperationId('get-subsystem')
   public async getSubsystem(
     @Path('name') name: string,
-    @Query('includeAccess') includeAccess: boolean = false
-  ): Promise<SubsystemEntry> {
+    @Query('includeAccess') includeAccess: boolean = false,
+    @Query() includeServices: boolean = false
+  ): Promise<SubsystemEntry & { services?: CatalogServiceDetail[] }> {
     const subsystemService = new SubsystemService();
     const ctx = this.keystone.sudo();
     const subsystem = await subsystemService.findSubsystemByClientId(ctx, name);
@@ -223,7 +224,14 @@ export class CatalogController extends Controller {
       await EnrichWithAccess(ctx, result);
     }
 
-    return removeKeys(removeEmpty(result), []) as SubsystemEntry;
+    const detail = removeEmpty(result) as SubsystemEntry;
+    if (!includeServices) return detail;
+    const services = await getCatalogServices(
+      ctx,
+      result.organization!.name,
+      result.name
+    );
+    return { ...detail, services };
   }
 
   /**
