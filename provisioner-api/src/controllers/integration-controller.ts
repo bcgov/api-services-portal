@@ -73,7 +73,10 @@ export class IntegrationController {
           input.integrationId
         );
 
-      if (!registered) {
+      if (
+        !registered ||
+        (await this.services.cssOnboarding.getHeldAccessRequest(input.integrationId))
+      ) {
         const result = await this.services.cssOnboarding.hold(
           input.integrationId,
           submissionId,

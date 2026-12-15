@@ -285,6 +285,7 @@ test('route accepts a matching version and persists the reviewed version', async
   try {
     await app.ready();
     const services = app.services as any;
+    services.cssOnboarding.getHeldAccessRequest = async () => undefined;
     services.sdxMember.findSubsystemByIntegrationClientId = async () =>
       consumerSubsystem;
     services.integrationAccess.api = {

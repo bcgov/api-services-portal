@@ -307,6 +307,34 @@ test('a second submission updates the same task', async () => {
   });
 });
 
+test('resubmission after linking replaces the hold until onboarding completes', async () => {
+  const ctx = setup();
+  const integrationId = 'integration-a';
+  await ctx.controller.createIntegrationAccessRequest({
+    integrationId,
+    request: accessRequest(['service-a', 'service-b']),
+  });
+
+  ctx.register();
+  const revised = await ctx.controller.createIntegrationAccessRequest({
+    integrationId,
+    request: accessRequest(['service-a']),
+  });
+
+  assert.deepEqual(revised.results, { 'service-a': 'held for onboarding' });
+  assert.equal(ctx.connectionReads, 0);
+  assert.equal(ctx.writes.length, 0);
+
+  const completed = await ctx.controller.completeIntegrationOnboarding({
+    integrationId,
+  });
+  assert.equal(completed.submissionId, revised.submissionId);
+  assert.deepEqual(completed.results, {
+    'service-a': 'submitted approval request',
+  });
+  assert.equal(ctx.writes.length, 1);
+});
+
 test('unknown service or policy returns 400 and writes no task', async () => {
   const ctx = setup();
   ctx.tasks.set('css-onboarding:integration-a', {
