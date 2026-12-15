@@ -20,6 +20,7 @@ import {
   removeKeys,
 } from '../../../batch/feed-worker';
 import {
+  CatalogOrganizationDetail,
   CatalogServiceDetail,
   getCatalogOrganization,
   getCatalogServices,
@@ -126,9 +127,9 @@ export class CatalogController extends Controller {
     @Path('name') name: string,
     @Query('includeAccess') includeAccess: boolean = false,
     @Query() includeSubsystems: boolean = false
-  ): Promise<any> {
+  ): Promise<CatalogOrganizationDetail> {
     const ctx = this.keystone.sudo();
-    const result: any = await getCatalogOrganization(
+    const result = await getCatalogOrganization(
       ctx,
       name,
       includeSubsystems
@@ -153,7 +154,8 @@ export class CatalogController extends Controller {
         : [];
     }
 
-    return removeEmpty(result);
+    removeEmpty(result);
+    return result;
   }
 
   /**

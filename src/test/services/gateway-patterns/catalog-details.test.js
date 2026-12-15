@@ -12,10 +12,13 @@ const context = (data) => ({
   executeGraphQL: jest.fn().mockResolvedValue({ data }),
 });
 
-test('organization cards include clients without services and provider counts', async () => {
+test('organization cards contain only subsystem fields and service counts', async () => {
   const ctx = context({
     allOrganizations: [org],
-    allSubsystems: [{ name: 'CLIENT' }, { name: 'API' }],
+    allSubsystems: [
+      { name: 'CLIENT', description: 'Client only' },
+      { name: 'API', description: 'Provider' },
+    ],
     allOpenAPISpecs: Array(2).fill({ subsystem: { name: 'API' } }),
   });
   const result = await getCatalogOrganization(ctx, 'org', true);
@@ -25,9 +28,20 @@ test('organization cards include clients without services and provider counts', 
       'subsystem: { organization: { name: $name } }'
     ),
   });
-  expect(result.subsystems.map((s) => [s.clientId, s.serviceCount])).toEqual([
-    ['MIN.ABC.CLIENT', 0],
-    ['MIN.ABC.API', 2],
+  expect(result.member).toEqual({ memberClass: 'MIN', memberId: 'ABC' });
+  expect(result.subsystems).toStrictEqual([
+    {
+      name: 'CLIENT',
+      description: 'Client only',
+      clientId: 'MIN.ABC.CLIENT',
+      serviceCount: 0,
+    },
+    {
+      name: 'API',
+      description: 'Provider',
+      clientId: 'MIN.ABC.API',
+      serviceCount: 2,
+    },
   ]);
   expect(result.tags).toBeUndefined();
 });

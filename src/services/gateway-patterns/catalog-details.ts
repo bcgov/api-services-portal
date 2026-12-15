@@ -1,12 +1,31 @@
-import { getOrganizationMemberDetails } from '../keystone/organization';
+import {
+  getOrganizationMemberDetails,
+  MemberOrganization,
+} from '../keystone/organization';
+import { GroupMember } from '../org-groups/types';
 import { OpenApiSpec, Subsystem } from '../keystone/types';
 import assert from 'assert';
+
+export interface CatalogOrganizationDetail {
+  name: string;
+  title: string;
+  description?: string;
+  publicBodyId?: string;
+  member: MemberOrganization;
+  access?: GroupMember[];
+  subsystems?: {
+    name: string;
+    description?: string;
+    clientId: string;
+    serviceCount: number;
+  }[];
+}
 
 export async function getCatalogOrganization(
   ctx: any,
   name: string,
   includeSubsystems: boolean
-) {
+): Promise<CatalogOrganizationDetail> {
   const { data, errors } = await ctx.executeGraphQL({
     query: `query CatalogOrganization($name: String!, $cards: Boolean!) {
       allOrganizations(where: { name: $name }, first: 1) {
@@ -35,14 +54,14 @@ export async function getCatalogOrganization(
   }
   return {
     ...result,
-    subsystems: data.allSubsystems.map((sub: Subsystem) => ({
-      name: sub.name,
-      description: sub.description,
-      member,
-      organization: { name, title },
-      clientId: `${member.memberClass}.${member.memberId}.${sub.name}`,
-      serviceCount: counts.get(sub.name) ?? 0,
-    })),
+    subsystems: data.allSubsystems.map(
+      (sub: Pick<Subsystem, 'name' | 'description'>) => ({
+        name: sub.name,
+        description: sub.description,
+        clientId: `${member.memberClass}.${member.memberId}.${sub.name}`,
+        serviceCount: counts.get(sub.name) ?? 0,
+      })
+    ),
   };
 }
 
