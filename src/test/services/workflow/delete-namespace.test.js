@@ -32,7 +32,7 @@ import { updateActivity } from '../../../services/keystone/activity';
 
 describe('Delete Namespace gateway configuration', () => {
   const context = {
-    authedItem: { name: 'sdx-provisioner' },
+    authedItem: { name: 'p2p-provisioner' },
     sudo() {
       return this;
     },
@@ -51,7 +51,7 @@ describe('Delete Namespace gateway configuration', () => {
       context,
       'subject-token',
       'sdx-gw-abc12',
-      'sdx-provisioner'
+      'p2p-provisioner'
     );
 
     expect(mockDeleteAllGatewayConfiguration).not.toHaveBeenCalled();
