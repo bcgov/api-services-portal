@@ -24,6 +24,7 @@ export interface SpecOperations {
   summary: string;
   method: string;
   path: string;
+  tags: string[];
   scopes?: ResourceScope[];
 }
 
@@ -156,6 +157,9 @@ function parseSpecOperations(spec: any) {
             method: method.toUpperCase(),
             path,
             summary: op.summary || '',
+            tags: Array.isArray(op.tags)
+              ? op.tags.filter((tag: unknown) => typeof tag === 'string')
+              : [],
             // An operation's own security, even an empty array, replaces the
             // document's security.
             scopes: parseScopes(
@@ -169,13 +173,7 @@ function parseSpecOperations(spec: any) {
       return [...stdOperations];
     });
 
-  const flattenedOperations: {
-    operationId: string;
-    summary: string;
-    method: string;
-    path: string;
-    scopes?: ResourceScope[];
-  }[] = [];
+  const flattenedOperations: SpecOperations[] = [];
   if (operations) {
     for (const opList of operations) {
       for (const op of opList) {

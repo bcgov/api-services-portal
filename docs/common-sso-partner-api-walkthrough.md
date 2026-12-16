@@ -1136,11 +1136,9 @@ host-scoped login/session cookie on callback.
 
 Open this URL in the browser/right panel:
 
-[Local provider connection review](http://sdx-ui.localtest.me:5500/connections?org=demo-provider&refresh=1)
+[Local provider connection review](http://sdx-ui.localtest.me:5500/connections?org=demo-provider)
 
-The `refresh=1` parameter reloads the brochure catalog; use it if organizations
-or services were created after the UI started. The earlier empty home page was
-not evidence that the management API had no organizations. Sign in as
+Sign in as
 `janis@idir` using the existing `DEV_PASSWORD` fixture in `e2e/cypress.config.ts`.
 No password reset or new user is required.
 
