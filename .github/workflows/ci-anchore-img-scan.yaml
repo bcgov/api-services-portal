@@ -14,6 +14,10 @@ jobs:
     steps:
       - name: Checkout the code
         uses: actions/checkout@v6
+
+      - name: Use mirror.gcr.io for Docker Hub pulls
+        uses: ./.github/actions/docker-hub-mirror
+
       - name: Build the Docker image
         run: docker build . --file Dockerfile --tag bcgov/api-services-portal:anchore-scan
       - name: Run the Anchore Scan

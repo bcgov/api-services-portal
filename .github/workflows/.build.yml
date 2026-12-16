@@ -45,6 +45,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Use mirror.gcr.io for Docker Hub pulls
+        uses: ./.github/actions/docker-hub-mirror
+
       - name: Image meta
         id: meta
         uses: docker/metadata-action@v6
@@ -63,6 +66,10 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
