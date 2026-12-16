@@ -26,8 +26,10 @@ jobs:
 
       - name: PR Description
         if: startsWith(github.head_ref, 'feature/') == true
-        uses: bcgov-nr/action-pr-description-add@v2.0.1
+        uses: bcgov/actions/pr-validate@4e1b94f9b87caa951ea18ff325024fd144b97c12 # v1.0.0
         with:
-          add_markdown: |
+          # Pre-existing actionlint findings in other workflows; warn until they are fixed.
+          lint: warn
+          markdown: |
             ---
             🚀 Feature branch deployment: https://api-services-portal-${{ steps.set-branch-id.outputs.KEBAB_CASE_BRANCH }}.apps.silver.devops.gov.bc.ca
