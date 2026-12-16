@@ -36,6 +36,9 @@ jobs:
 
       - uses: actions/checkout@v6
 
+      - name: Use mirror.gcr.io for Docker Hub pulls
+        uses: ./.github/actions/docker-hub-mirror
+
       - name: Install oc
         run: |
           curl -L https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/openshift-client-linux.tar.gz -o /tmp/openshift-client-linux.tar.gz
@@ -75,6 +78,10 @@ jobs:
       - name: Set up Docker Buildx
         id: buildx
         uses: docker/setup-buildx-action@v4
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Build
         uses: docker/build-push-action@v7
