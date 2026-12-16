@@ -1,15 +1,17 @@
 import { Logger } from '../../logger';
 import { ConfigService } from '../config.service';
-import { NotificationConfig, EmailNotification, User } from './config';
+import { NotificationConfig, EmailNotification, EmailScalar, User } from './config';
+import { firstName } from './name';
 import { NotificationService } from './notification.service';
-import { withoutTrailingSlash } from './urls';
+import { catalogueUrl, withoutTrailingSlash } from './urls';
 
 const logger = Logger('css-onboarding-notification.service');
 
 const ONBOARDING_TASK_TYPE = 'integrationAccessRequest-subsystemLinking';
-// Same layout as connection requests. Wording is a placeholder until
-// Andi and Tanya revise the copy.
 const ONBOARDING_TEMPLATE = 'connection-rqst';
+export const DEFAULT_ONBOARDING_TICKET_URL =
+  'https://dpdd.atlassian.net/servicedesk/customer/portal/1/group/2/create/665';
+const NOT_SPECIFIED = 'Not specified';
 
 type TaskItem = {
   ref?: string;
@@ -20,9 +22,6 @@ type TaskItem = {
 
 type OnboardingRequest = {
   clientId?: string;
-  consumerOrganization?: string;
-  privacyZone?: string;
-  policyVersion?: string;
   requester?: { displayName?: string; email?: string };
   resourceServers?: Array<{
     environment?: string;
@@ -30,9 +29,26 @@ type OnboardingRequest = {
   }>;
 };
 
+type StoredServiceRow = {
+  providerOrganization?: string;
+  serviceTitle?: string;
+  serviceName?: string;
+  version?: string;
+  environment?: string;
+  scopes?: string[];
+};
+
+type StoredConsumer = {
+  name?: string;
+  clientId?: string;
+  organizationName?: string;
+};
+
 type OnboardingBlob = {
   integrationId?: string;
   request?: OnboardingRequest;
+  serviceRows?: StoredServiceRow[];
+  consumer?: StoredConsumer;
 };
 
 export type CssOnboardingNotification = 'created' | 'completed';
@@ -45,6 +61,8 @@ type OnboardingMailConfig = Pick<
   NotificationConfig,
   'apsOnboardingEmail' | 'apsOnboardingTicketUrl' | 'sdxUiUrl'
 >;
+
+type EmailServiceRow = Record<string, EmailScalar>;
 
 export function cssOnboardingNotification(
   operation: string,
@@ -112,16 +130,11 @@ export class CssOnboardingNotificationService {
       const config = this.readConfig();
 
       if (event === 'created') {
-        await this.notifyCreated(integrationId, requester, blob.request, config);
+        await this.notifyCreated(integrationId, requester, blob, config);
         return;
       }
 
-      await this.notifyCompleted(
-        integrationId,
-        requester,
-        blob.request,
-        config
-      );
+      await this.notifyCompleted(integrationId, requester, blob, config);
     } catch (err) {
       logger.error('Failed processing CSS onboarding notification - %s', err);
     }
@@ -130,33 +143,32 @@ export class CssOnboardingNotificationService {
   private async notifyCreated(
     integrationId: string,
     requester: { displayName?: string; email?: string },
-    request: OnboardingRequest,
+    blob: OnboardingBlob,
     config: OnboardingMailConfig
   ) {
-    const details = onboardingTemplateContext(
-      integrationId,
-      requester,
-      request,
-      config
-    );
-    const projectName = request.clientId || 'Not specified';
+    const request = blob.request || {};
+    const projectName = request.clientId || NOT_SPECIFIED;
+    const rows = emailServiceRows(storedServiceRows(blob));
+    const catalogue = withoutTrailingSlash(config.sdxUiUrl || '');
     if (requester.email) {
       await this.notification.notify(
         {
           email: requester.email,
-          name: requester.displayName?.trim().split(/\s+/)[0] || '',
+          name: firstName(requester.displayName),
           username: '',
         },
         {
           template: ONBOARDING_TEMPLATE,
-          subject: `Your CSS request ${integrationId}: P2P onboarding needed`,
+          subject: `CSS request ID ${integrationId}: P2P onboarding required`,
           context: {
             isOnboardingInvite: true,
-            headline: `Your CSS request ${integrationId}: P2P onboarding needed`,
-            message: 'Your Common Hosted Single Sign-on (CSS) request includes SDX services. Before we can process your request for these services, we need to help you complete Peer-to-Peer (P2P) onboarding.',
+            showEarlyLink: true,
+            headline: 'Connection request on hold. P2P onboarding required.',
+            message:
+              'Your Common Hosted Single Sign-on (CSS) request includes P2P services. Before we can process your connection request for these services, we need to help you complete Peer-to-Peer (P2P) onboarding.',
             projectName,
             cssRequestId: integrationId,
-            brochureUrl: details.brochureUrl,
+            connectionsUrl: catalogueUrl(catalogue, '/connections'),
           },
         }
       );
@@ -176,34 +188,23 @@ export class CssOnboardingNotificationService {
       return;
     }
 
-    const subject = `P2P onboarding needed: ${projectName}, CSS request ${integrationId}`;
-    const requestedServices: string[] = [];
-    for (const server of request.resourceServers || []) {
-      const environment = server.environment || 'Not specified';
-      for (const service of server.services || []) {
-        const name = service.name || 'Not specified';
-        const version = service.version || 'Not specified';
-        const scopes = service.scopes?.join(', ') || 'None specified';
-        requestedServices.push(`"${name} ${version} ${scopes} ${environment}"`);
-      }
-    }
     await this.notification.notify(
       { email: apsEmail, name: 'P2P Operations', username: '' },
       {
         template: ONBOARDING_TEMPLATE,
-        subject,
+        subject: `P2P onboarding needed: ${projectName}, CSS request ID ${integrationId}`,
         context: {
           isOperationsNotice: true,
-          headline: subject,
-          message: 'A Common Hosted Single Sign-on (CSS) request includes SDX services and requires P2P onboarding. Processing of the service access request is on hold until onboarding and CSS request ID linking are complete.',
+          headline: 'Client P2P onboarding required',
+          message:
+            'A Common Hosted Single Sign-on (CSS) request includes P2P services and requires P2P onboarding. Processing of the service access request is on hold until onboarding and CSS request ID linking are complete.',
           projectName,
           cssRequestId: integrationId,
-          requesterName: requester.displayName || 'Not specified',
-          requesterEmail: requester.email || 'Not specified',
-          consumerOrganization: request.consumerOrganization || '',
-          requestedServices: requestedServices.join(', ') || 'None specified',
-          onboardingTicketUrl: config.apsOnboardingTicketUrl?.trim() || '',
-          brochureUrl: details.brochureUrl,
+          requesterName: requester.displayName || NOT_SPECIFIED,
+          requesterEmail: requester.email || NOT_SPECIFIED,
+          serviceRows: rows,
+          onboardingTicketUrl:
+            config.apsOnboardingTicketUrl?.trim() || DEFAULT_ONBOARDING_TICKET_URL,
         },
       }
     );
@@ -212,7 +213,7 @@ export class CssOnboardingNotificationService {
   private async notifyCompleted(
     integrationId: string,
     requester: { displayName?: string; email?: string },
-    request: OnboardingRequest,
+    blob: OnboardingBlob,
     config: OnboardingMailConfig
   ) {
     if (!requester.email) {
@@ -223,26 +224,35 @@ export class CssOnboardingNotificationService {
       return;
     }
 
-    const details = onboardingTemplateContext(
-      integrationId,
-      requester,
-      request,
-      config
-    );
+    const rows = emailServiceRows(storedServiceRows(blob));
+    const count = rows.length;
+    const subsystemName = blob.consumer?.name?.trim() || NOT_SPECIFIED;
+    const catalogue = withoutTrailingSlash(config.sdxUiUrl || '');
+    const message =
+      count === 1
+        ? `P2P onboarding is complete for P2P subsystem ${subsystemName}. Your connection request for the service below is now with the provider access manager for review.`
+        : `P2P onboarding is complete for P2P subsystem ${subsystemName}. Your connection requests for the ${count} services below are now with the provider access manager for review.`;
     await this.notification.notify(
       {
         email: requester.email,
-        name: requester.displayName || '',
+        name: firstName(requester.displayName),
         username: '',
       },
       {
         template: ONBOARDING_TEMPLATE,
-        subject: `SDX onboarding complete - ${integrationId}`,
+        subject: `CSS request ${integrationId}: P2P onboarding complete. Connection request being reviewed.`,
         context: {
-          ...details,
-          headline: 'Onboarding is done',
-          message: `Onboarding for integration ${integrationId} is done. The held request has been submitted for approval.`,
-          connectionsUrl: details.brochureUrl,
+          isOnboardingComplete: true,
+          showEarlyLink: true,
+          headline: 'P2P onboarding complete. Connection request being reviewed.',
+          message,
+          connectionTableTitle:
+            count === 1 ? 'Connection request' : 'Connection requests',
+          serviceRows: rows,
+          connectionsUrl: catalogueUrl(catalogue, '/console/common-sso', [
+            ['org', blob.consumer?.organizationName?.trim()],
+            ['openClient', blob.consumer?.clientId?.trim()],
+          ]),
         },
       }
     );
@@ -261,42 +271,49 @@ function integrationIdFromRef(ref?: string): string {
   return '';
 }
 
-function onboardingTemplateContext(
-  integrationId: string,
-  requester: { displayName?: string; email?: string },
-  request: OnboardingRequest,
-  config: OnboardingMailConfig
-) {
-  const environments = Array.from(
-    new Set(
-      (request.resourceServers || [])
-        .map((server) => server.environment)
-        .filter((environment): environment is string => Boolean(environment))
-    )
-  ).sort();
-  const brochureUrl = withoutTrailingSlash(config.sdxUiUrl || '');
-  return {
-    hasCssDetails: true,
-    cssClientId: request.clientId || 'Not specified',
-    cssIntegrationId: integrationId || 'Not specified',
-    cssPrivacyZone: request.privacyZone || 'Not specified',
-    sdxClientId: request.clientId || 'Not specified',
-    requestedBy: requester.email
-      ? `${requester.displayName || 'Not specified'} (${requester.email})`
-      : requester.displayName || 'Not specified',
-    serviceId: requestedServiceNames(request),
-    environment: environments.join(', ') || 'Not specified',
-    policyVersion: request.policyVersion || 'Not specified',
-    brochureUrl,
-  };
-}
-
-function requestedServiceNames(request: OnboardingRequest): string {
-  const names = new Set<string>();
-  for (const server of request.resourceServers || []) {
+function storedServiceRows(blob: OnboardingBlob): StoredServiceRow[] {
+  if (Array.isArray(blob.serviceRows) && blob.serviceRows.length > 0) {
+    return blob.serviceRows;
+  }
+  const rows: StoredServiceRow[] = [];
+  for (const server of blob.request?.resourceServers || []) {
     for (const service of server.services || []) {
-      if (service?.name) names.add(service.name);
+      rows.push({
+        providerOrganization: NOT_SPECIFIED,
+        serviceTitle: service.name,
+        serviceName: service.name,
+        version: service.version,
+        environment: server.environment,
+        scopes: service.scopes,
+      });
     }
   }
-  return Array.from(names).sort().join(', ') || 'None';
+  return rows;
+}
+
+function emailServiceRows(rows: StoredServiceRow[]): EmailServiceRow[] {
+  return rows.map((row) => ({
+    providerOrganization: textOr(row.providerOrganization),
+    serviceTitle: textOr(row.serviceTitle, textOr(row.serviceName)),
+    version: textOr(row.version),
+    availability: productionLabel(row.environment),
+    scopes: joinScopes(row.scopes),
+  }));
+}
+
+function productionLabel(environment?: string): string {
+  const value = (environment || '').trim().toLowerCase();
+  return value === 'prod' || value === 'production'
+    ? 'Production'
+    : 'Non-production';
+}
+
+function joinScopes(scopes?: string[]): string {
+  if (!Array.isArray(scopes) || scopes.length === 0) return 'None';
+  return scopes.join(', ');
+}
+
+function textOr(value: string | undefined, fallback = NOT_SPECIFIED): string {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : fallback;
 }

@@ -2,6 +2,7 @@
  * Styles for connection-rqst.html. Mail clients drop linked stylesheets and
  * some strip <style> blocks, so NotificationService inlines these rules into
  * each element's style attribute (via juice) before sending.
+ * Arial/Helvetica is intentional: BC Sans does not load in most mail clients.
  */
 
 body {
@@ -95,10 +96,30 @@ body {
 
 .section-title {
   margin: 0 0 8px;
+  font-family: Arial, Helvetica, sans-serif;
   font-size: 12px;
   font-weight: bold;
   letter-spacing: 0.04em;
+  line-height: 1.4;
   color: #013366;
+}
+
+.content ol,
+.content ul {
+  margin: 0 0 24px;
+  padding-left: 22px;
+}
+
+.content li {
+  margin: 0 0 8px;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #313132;
+}
+
+.content li:last-child {
+  margin-bottom: 0;
 }
 
 /* Detail tables: a label column and a value column, one row per field */
@@ -119,16 +140,31 @@ body {
   font-size: 14px;
 }
 
+.details th {
+  font-weight: normal;
+  text-align: left;
+}
+
 .details tr:last-child th,
 .details tr:last-child td {
   border-bottom: 1px solid #e8e8e8;
 }
 
 .label {
-  width: 140px;
+  width: 210px;
   padding: 8px 12px 8px 0;
   color: #606060;
   vertical-align: top;
+}
+
+.details th.column-label {
+  font-weight: bold;
+  color: #013366;
+}
+
+.details tr.group-start th,
+.details tr.group-start td {
+  border-top: 2px solid #013366;
 }
 
 .value {
@@ -151,21 +187,13 @@ body {
   background-color: #f1f8fe;
 }
 
+.footer-product,
 .footer-team {
   margin: 0 0 4px;
   font-weight: bold;
 }
 
 .footer-org {
-  margin: 0 0 12px;
-  color: #606060;
-}
-
-.footer-links {
   margin: 0;
-}
-
-.footer-links a {
-  color: #1a5a96;
-  text-decoration: underline;
+  color: #606060;
 }

@@ -1,6 +1,9 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { TaskFeedRecord } from '../clients/feed/types.js';
-import type { SubsystemEntry } from '../clients/sdx-member/index.js';
+import type {
+  ServiceCatalogEntry,
+  SubsystemEntry,
+} from '../clients/sdx-member/index.js';
 import {
   BadGatewayError,
   BadRequestError,
@@ -30,10 +33,27 @@ interface OnboardingFeed {
   putTask(task: TaskFeedRecord): Promise<unknown>;
 }
 
+export interface OnboardingServiceRow {
+  providerOrganization: string;
+  serviceTitle: string;
+  serviceName: string;
+  version: string;
+  environment: string;
+  scopes: string[];
+}
+
+export interface OnboardingConsumer {
+  name: string;
+  clientId: string;
+  organizationName: string;
+}
+
 interface OnboardingBlob {
   integrationId: string;
   submissionId: string;
   request: TNewIntegrationAccessRequest;
+  serviceRows?: OnboardingServiceRow[];
+  consumer?: OnboardingConsumer;
   results?: TNewIntegrationAccessRequestResponse;
 }
 
@@ -92,6 +112,7 @@ export class CssOnboardingService {
         integrationId: normalizedIntegrationId,
         submissionId: normalizedSubmissionId,
         request,
+        serviceRows: serviceRowsForHold(validated.requests),
       },
     });
 
@@ -208,6 +229,12 @@ export class CssOnboardingService {
         integrationId: blob.integrationId,
         submissionId: blob.submissionId,
         request: blob.request,
+        ...(blob.serviceRows ? { serviceRows: blob.serviceRows } : {}),
+        consumer: {
+          name: subsystem.name,
+          clientId: subsystem.clientId,
+          organizationName: subsystem.organization?.name ?? '',
+        },
         results: response,
       },
     };
@@ -243,6 +270,37 @@ export class CssOnboardingService {
 
     return { response, replayed: true, request: blob.request, subsystem };
   }
+}
+
+function serviceRowsForHold(
+  requests: Array<{
+    name: string;
+    environment: string;
+    scopes: string[];
+    version?: string;
+    service: ServiceCatalogEntry;
+  }>
+): OnboardingServiceRow[] {
+  return requests.map((requested) => {
+    const organization = requested.service.subsystem?.organization;
+    return {
+      providerOrganization:
+        organization?.title?.trim() ||
+        organization?.name?.trim() ||
+        'Not specified',
+      serviceTitle:
+        requested.service.title?.trim() ||
+        requested.service.name ||
+        requested.name,
+      serviceName: requested.name,
+      version:
+        requested.version?.trim() ||
+        requested.service.version?.trim() ||
+        'Not specified',
+      environment: requested.environment,
+      scopes: requested.scopes,
+    };
+  });
 }
 
 function readOnboardingBlob(

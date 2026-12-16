@@ -411,6 +411,11 @@ describe('ConnectionRequest provisioner callbacks', () => {
       provisionerStatus: '{}',
     };
     const context = {
+      authedItem: {
+        name: 'Smith, John CITZ:EX',
+        email: 'john@example.gov.bc.ca',
+        namespace: 'provider-ns',
+      },
       createContext: jest.fn(() => ({ skipAccessControl: true })),
     };
 
@@ -426,6 +431,12 @@ describe('ConnectionRequest provisioner callbacks', () => {
       expect.objectContaining({
         operation: input.operation,
         updatedItem,
+        actor: {
+          name: 'Smith, John CITZ:EX',
+          email: 'john@example.gov.bc.ca',
+          namespace: 'provider-ns',
+        },
+        context: { skipAccessControl: true },
       })
     );
   });

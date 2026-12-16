@@ -13,10 +13,14 @@ export interface NotificationConfig {
   apsOnboardingTicketUrl?: string;
 }
 
+export type EmailScalar = string | number | boolean;
+
+export type EmailContextValue = EmailScalar | Array<Record<string, EmailScalar>>;
+
 export interface EmailNotification {
   template: string;
   subject: string;
-  context?: Record<string, string | number | boolean>;
+  context?: Record<string, EmailContextValue>;
 }
 
 export interface User {

@@ -6,19 +6,65 @@ import nodemailer from 'nodemailer';
 
 import { Logger } from '../../logger';
 
-import { NotificationConfig, EmailNotification, User } from './config';
+import {
+  NotificationConfig,
+  EmailNotification,
+  EmailContextValue,
+  EmailScalar,
+  User,
+} from './config';
 
 import { ConfigService } from '../config.service';
 
 const isEmpty = (str: string) => !str?.length;
 
-const escapeHtml = (value: string | number | boolean) =>
+const escapeHtml = (value: EmailScalar) =>
   String(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+
+const isScalar = (value: EmailContextValue | undefined): value is EmailScalar =>
+  typeof value === 'string' ||
+  typeof value === 'number' ||
+  typeof value === 'boolean';
+
+const applyConditionals = (
+  html: string,
+  values: Record<string, EmailContextValue>
+) =>
+  html.replace(
+    /[ \t]*{{#if (\w+)}}\n?([\s\S]*?)[ \t]*{{\/if}}\n?/g,
+    (_block, key: string, content: string) => (values[key] ? content : '')
+  );
+
+// Repeated rows are expanded before juice so their cells receive inlined
+// styles. Inserted text is held back until after the single placeholder pass.
+const expandEach = (
+  html: string,
+  values: Record<string, EmailContextValue>,
+  protectedValues: string[]
+) =>
+  html.replace(
+    /[ \t]*{{#each (\w+)}}\n?([\s\S]*?)[ \t]*{{\/each}}\n?/g,
+    (_block, key: string, content: string) => {
+      const items = values[key];
+      if (!Array.isArray(items)) return '';
+      return items
+        .map((item) =>
+          content.replace(/{{(\w+)}}/g, (_placeholder, prop: string) => {
+            const value = item[prop];
+            if (!isScalar(value)) return '';
+            const token = `%%V${protectedValues.length}%%`;
+            protectedValues.push(escapeHtml(value));
+            return token;
+          })
+        )
+        .join('');
+    }
+  );
 
 export class NotificationService {
   private notifyConfig: NotificationConfig;
@@ -35,17 +81,21 @@ export class NotificationService {
     const name = isEmpty(to.name) ? 'Portal User' : to.name;
 
     logger.debug('Notification triggered [%s] %j', name, to);
-    const values: EmailNotification['context'] = { name, ...context };
-    // {{#if key}}...{{/if}} blocks are kept only when the context value is truthy
-    const html = fs
-      .readFileSync(
-        path.resolve(__dirname, `templates/${templateName}.html`),
-        'utf8'
-      )
-      .replace(
-        /[ \t]*{{#if (\w+)}}\n?([\s\S]*?)[ \t]*{{\/if}}\n?/g,
-        (_block, key, content) => (values[key] ? content : '')
-      );
+    const values: Record<string, EmailContextValue> = { name, ...context };
+    // {{#if key}}...{{/if}} blocks are kept only when the context value is truthy.
+    // Conditionals are not nested: a block ends at the next {{/if}}.
+    const protectedValues: string[] = [];
+    const html = expandEach(
+      applyConditionals(
+        fs.readFileSync(
+          path.resolve(__dirname, `templates/${templateName}.html`),
+          'utf8'
+        ),
+        values
+      ),
+      values,
+      protectedValues
+    );
     // Mail clients ignore linked stylesheets, so a template's companion .css
     // file is inlined into style attributes before values are substituted
     const stylesheet = path.resolve(__dirname, `templates/${templateName}.css`);
@@ -53,8 +103,14 @@ export class NotificationService {
       ? juice.inlineContent(html, fs.readFileSync(stylesheet, 'utf8'))
       : html;
     // Single pass so substituted values can never introduce new placeholders
-    return template.replace(/{{(\w+)}}/g, (placeholder, key) =>
-      key in values ? escapeHtml(values[key]) : placeholder
+    const substituted = template.replace(/{{(\w+)}}/g, (placeholder, key) => {
+      if (!Object.prototype.hasOwnProperty.call(values, key)) return placeholder;
+      const value = values[key];
+      return isScalar(value) ? escapeHtml(value) : placeholder;
+    });
+    return substituted.replace(
+      /%%V(\d+)%%/g,
+      (_token, index: string) => protectedValues[Number(index)] ?? ''
     );
   }
 
