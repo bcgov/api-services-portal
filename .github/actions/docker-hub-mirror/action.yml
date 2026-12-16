@@ -1,0 +1,32 @@
+name: Use mirror.gcr.io for Docker Hub pulls
+description: >
+  Point the runner's Docker daemon at Google's Docker Hub cache, mirror.gcr.io.
+  Anonymous Docker Hub pulls from shared GitHub-hosted runner IPs get rate
+  limited (HTTP 429). Cached images skip Docker Hub; anything not cached falls
+  back to Docker Hub as before.
+  https://docs.cloud.google.com/artifact-registry/docs/pull-cached-dockerhub-images
+
+  This covers docker pull, docker build and docker compose, and the BuildKit
+  image that docker/setup-buildx-action pulls. A buildx builder does not read
+  the daemon config: also pass the mirror to setup-buildx-action with
+  buildkitd-config-inline (see ci-build-deploy.yaml).
+
+runs:
+  using: composite
+  steps:
+    - name: Configure Docker daemon registry mirror
+      shell: bash
+      run: |
+        set -euo pipefail
+        config=/etc/docker/daemon.json
+        sudo mkdir -p /etc/docker
+        if sudo test -s "$config"; then
+          sudo cat "$config" > "$RUNNER_TEMP/daemon.json"
+        else
+          echo '{}' > "$RUNNER_TEMP/daemon.json"
+        fi
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$RUNNER_TEMP/daemon.json" \
+          | sudo tee "$config" > /dev/null
+        sudo systemctl restart docker
+        docker info --format '{{json .RegistryConfig.Mirrors}}' | tee "$RUNNER_TEMP/mirrors.json"
+        grep -q 'https://mirror.gcr.io' "$RUNNER_TEMP/mirrors.json"

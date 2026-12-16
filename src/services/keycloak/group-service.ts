@@ -204,6 +204,31 @@ export class KeycloakGroupService {
     }
     return group.subGroups;
   }
+  /**
+   * Returns every direct child group, paging until Keycloak reports no more
+   * results. This is used by write paths that must not silently skip groups.
+   */
+  public async listAllSubGroups(
+    group: GroupRepresentation
+  ): Promise<GroupRepresentation[]> {
+    const subGroups: GroupRepresentation[] = [];
+    let first = 0;
+
+    while (true) {
+      const page = await this.kcAdminClient.groups.listSubGroups({
+        parentId: group.id,
+        briefRepresentation: false,
+        first,
+        max: MAX_GROUPS_RESULTS,
+      });
+      subGroups.push(...page);
+
+      if (page.length === 0) {
+        return subGroups;
+      }
+      first += page.length;
+    }
+  }
 
   private async subGroups(
     group: GroupRepresentation,

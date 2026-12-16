@@ -26,10 +26,9 @@ COPY --chown=node src ./
 
 RUN npx nyc instrument --compact=false . --in-place
 
-ENV COOKIE_SECRET=change_me
 ENV TEST_COVERAGE=on
 
-RUN npm run build
+RUN COOKIE_SECRET=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))') npm run build
 
 ENV HOME=/home/node
 

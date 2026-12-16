@@ -20,6 +20,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Use mirror.gcr.io for Docker Hub pulls
+        uses: ./.github/actions/docker-hub-mirror
+
       - name: Install deps
         run: |
           sudo apt update

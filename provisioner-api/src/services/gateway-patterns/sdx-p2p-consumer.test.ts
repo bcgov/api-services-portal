@@ -37,7 +37,10 @@ after(() => {
   rmSync(environmentDirectory, { recursive: true, force: true });
 });
 
-function evaluateConsumerPattern(upgrades: Record<string, unknown> = {}, stripPath?: boolean) {
+function evaluateConsumerPattern(
+  upgrades: Record<string, unknown> = {},
+  stripPath?: boolean
+) {
   const pattern = new SDXP2PConsumerPattern({} as never);
   return pattern.eval(
     {
@@ -51,11 +54,13 @@ function evaluateConsumerPattern(upgrades: Record<string, unknown> = {}, stripPa
       client: {
         clientId: 'TEST.CLIENT',
         gateway: { id: 'client-gateway' },
+        member: { memberClass: 'MIN', memberId: 'CITZ' },
       },
       service: { name: 'TEST.SERVICE.v1' },
       serviceSubsystem: {},
       clientRuntimeGroup: {
         consumerEndpoint: 'https://pzgw.dev.example.test',
+        name: 'client-runtime',
         environment: 'dev',
       },
       serviceRuntimeGroup: {
@@ -162,7 +167,6 @@ test('emits the trusted JWKS prefix required by the current plugin', () => {
   ]);
 });
 
-
 test('preserves the SDX provider route prefix when stripPath is omitted', () => {
   const resources = evaluateConsumerPattern();
   assert.equal(resources[0].routes[0].strip_path, false);
@@ -171,4 +175,75 @@ test('preserves the SDX provider route prefix when stripPath is omitted', () => 
 test('honors an explicit stripPath override', () => {
   const resources = evaluateConsumerPattern({}, true);
   assert.equal(resources[0].routes[0].strip_path, true);
+});
+
+test('emits trust-kms configuration for the registered organization keyset', () => {
+  const resources = evaluateConsumerPattern({ counterSign: {} });
+  const counterSign = resources[0].plugins.find(
+    (plugin: { name: string }) => plugin.name === 'trust-kms'
+  );
+
+  assert.deepEqual(counterSign.config, {
+    direction: 'request',
+    operation: 'sign',
+    signature_header_key: 'X-Edge-Token',
+    signature_algorithm: 'ECDSA_SHA_512',
+    backend: 'local',
+    keyset_name: 'sdx.org.min.citz.dev',
+  });
+  assert.equal('key_id' in counterSign.config, false);
+});
+
+test('allows a legacy counter-sign connection to be deleted without organization signing', async () => {
+  const api = {
+    getCatalogSubsystem: async () => ({
+      name: 'client-subsystem',
+      organization: { name: 'Client Organization' },
+    }),
+    getSubsystemClient: async (organizationName: string) =>
+      organizationName === 'Client Organization'
+        ? {
+            clientId: 'TEST.CLIENT',
+            gateway: { id: 'client-gateway' },
+            member: { memberClass: 'MIN', memberId: 'CITZ' },
+            runtimeGroups: [
+              {
+                name: 'client-runtime',
+                environment: 'dev',
+                consumerEndpoint: 'https://pzgw.dev.example.test',
+              },
+            ],
+          }
+        : {
+            runtimeGroups: [
+              {
+                name: 'service-runtime',
+                environment: 'dev',
+                sdxEndpoint: 'https://share0.dev.example.test',
+              },
+            ],
+          },
+    getOASService: async () => ({
+      name: 'TEST.SERVICE.v1',
+      environment: 'dev',
+      subsystem: {
+        name: 'service-subsystem',
+        organization: { name: 'Service Organization' },
+      },
+    }),
+    getOrganizationOASService: async () => ({ name: 'TEST.SERVICE.v1' }),
+  };
+  const pattern = new SDXP2PConsumerPattern(api as never);
+
+  const data = await pattern.inject(
+    {
+      connId: '11',
+      clientId: 'TEST.CLIENT',
+      serviceId: 'TEST.SERVICE.v1',
+      upgrades: { counterSign: {} },
+    } as never,
+    { action: 'delete' }
+  );
+
+  assert.equal(data.clientRuntimeGroup.name, 'client-runtime');
 });
