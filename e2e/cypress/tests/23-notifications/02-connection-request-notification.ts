@@ -54,7 +54,9 @@ describe('Notification Service - Connection Request Emails', () => {
             20000
           ).then((message) => {
             cy.mailpitGetMessage(message.ID).then((details) => {
-              expect(details.HTML).to.include(`href="${expectedUrl}"`)
+              expect(details.HTML).to.include(
+                `href="${expectedUrl.replace(/&/g, '&amp;')}"`
+              )
               cy.request({
                 url: expectedUrl,
                 followRedirect: false,
