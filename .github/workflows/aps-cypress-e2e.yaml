@@ -69,16 +69,19 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - name: Build GWA API Image
-        run: |
-          git clone https://github.com/bcgov/gwa-api.git --branch dev
-          cd gwa-api/microservices/gatewayApi
-          docker build -t gwa-api:e2e .
-
       - name: Checkout Portal
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Use mirror.gcr.io for Docker Hub pulls
+        uses: ./.github/actions/docker-hub-mirror
+
+      - name: Build GWA API Image
+        run: |
+          git clone https://github.com/bcgov/gwa-api.git --branch dev "$RUNNER_TEMP/gwa-api"
+          cd "$RUNNER_TEMP/gwa-api/microservices/gatewayApi"
+          docker build -t gwa-api:e2e .
 
       - name: Build Docker Images
         run: |

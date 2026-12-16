@@ -65,14 +65,6 @@ describe('Notification Service - Connection Request Emails', () => {
                 ).to.include(`/connections?org=${org.name}`)
               })
 
-              // The brochure keeps its org catalog in memory. Reload it so
-              // the organization created in this test is selectable, then
-              // open the email link itself.
-              cy.request({
-                url: `${expectedUrl}&refresh=1`,
-                followRedirect: false,
-                failOnStatusCode: false,
-              })
               sdxUiLogin()
               cy.visit(expectedUrl)
               cy.contains('summary', clientId, { timeout: 20000 })
