@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ServiceCatalogEntry } from '../../../clients/sdx-member/index.js';
 import { PolicyService } from '../../policy-service.js';
+import { enforceR1SecurityConfig } from './security-config.js';
 
 function connectionContext(policyVersion: string, includeVersion: boolean) {
   const environment = {
@@ -47,28 +48,30 @@ function connectionContext(policyVersion: string, includeVersion: boolean) {
     },
   };
   const managedApplicationScopes = ['demo.read'];
-  // Apply the same managed security settings as production before Cedar validation.
-  const resources = new PolicyService().enforceConnectionResources(
-    policyVersion,
-    {
-      environment: 'dev',
-      environmentConfig: environment,
-      service,
-      requesterDetails,
-      managedApplicationScopes,
+  const submittedResources = {
+    clientResources: {
+      gatewayPatterns: {
+        'sdx-p2p-consumer-access.r1': {},
+        'sdx-p2p-consumer.r1': { upgrades: {} },
+      },
     },
-    {
-      clientResources: {
-        gatewayPatterns: {
-          'sdx-p2p-consumer-access.r1': {},
-          'sdx-p2p-consumer.r1': { upgrades: {} },
-        },
-      },
-      serviceResources: {
-        gatewayPatterns: { 'sdx-p2p-provider.r1': { upgrades: {} } },
-      },
-    }
-  );
+    serviceResources: {
+      gatewayPatterns: { 'sdx-p2p-provider.r1': { upgrades: {} } },
+    },
+  };
+  // Build the canonical fixture the same way new-request defaults do. Request
+  // enforcement is deliberately strict and rejects these empty upgrades.
+  const resources =
+    policyVersion === 'SDX.R1.00'
+      ? enforceR1SecurityConfig({
+          environment: 'dev',
+          environmentConfig: environment,
+          service,
+          requesterDetails,
+          managedApplicationScopes,
+          ...submittedResources,
+        })
+      : submittedResources;
   return {
     clientId: 'MIN.CONSUMER.APP',
     serviceId: service.name,
@@ -138,12 +141,10 @@ test('connection changes evaluate submitted resources without reapplying default
   resetEnvironmentsCache();
   try {
     const policy = new PolicyService();
-    // Any attempt to regenerate defaults or enforce resources on updates fails.
+    // Updates must never regenerate defaults. Resource enforcement still runs
+    // to reject conflicts and refresh authoritative stored values.
     policy.getDefaultResources = () => {
       throw new Error('Unexpected defaults');
-    };
-    policy.enforceConnectionResources = () => {
-      throw new Error('Unexpected resource enforcement');
     };
     const evaluator = new PatternsEvaluatorService(
       policy,
@@ -203,7 +204,7 @@ test('connection changes evaluate submitted resources without reapplying default
             service,
             customized
           ),
-          /not allowed by 'SDX.R1.00' policy/
+          /tokenExchange/
         );
       }
       for (const upgrade of ['tokenExchange', 'token', 'acl']) {
@@ -222,12 +223,48 @@ test('connection changes evaluate submitted resources without reapplying default
             service,
             customized
           ),
-          /not allowed by 'SDX.R1.00' policy/
+          /is required for managed SDX.R1.00 connections/
         );
         assert.equal(
           generated,
           0,
           'Policy rejection must precede resource generation'
+        );
+        assert.deepEqual(
+          customized,
+          before,
+          'Submitted resources must remain unchanged'
+        );
+      }
+
+      const tokenEndpoint = structuredClone(connection);
+      tokenEndpoint.clientResources.gatewayPatterns[
+        'sdx-p2p-consumer.r1'
+      ].upgrades.tokenExchange.tokenEndpoint = 'https://evil.example/token';
+      const allowedIss = structuredClone(connection);
+      allowedIss.clientResources.gatewayPatterns[
+        'sdx-p2p-consumer.r1'
+      ].upgrades.token.allowedIss = ['https://evil.example'];
+      const tokenScope = structuredClone(connection);
+      tokenScope.clientResources.gatewayPatterns[
+        'sdx-p2p-consumer.r1'
+      ].upgrades.token.scope = 'caller-controlled';
+      for (const customized of [tokenEndpoint, allowedIss, tokenScope]) {
+        const before = structuredClone(customized);
+        generated = 0;
+        await assert.rejects(
+          evaluator.buildResourcesUsingConnectionRequest(
+            'connection-1',
+            action,
+            service,
+            customized
+          ),
+          /conflicts with the authoritative R1 security configuration/
+        );
+        assert.equal(
+          generated,
+          0,
+          'Managed-setting conflicts must precede resource generation'
         );
         assert.deepEqual(
           customized,
@@ -259,7 +296,7 @@ test('connection changes evaluate submitted resources without reapplying default
             service,
             customized
           ),
-          /not allowed by 'SDX.R1.00' policy/
+          /managed SDX.R1.00/
         );
         assert.equal(
           generated,

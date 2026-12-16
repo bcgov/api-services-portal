@@ -75,11 +75,11 @@ describe('ConnectionRequest lifecycle guardrails', () => {
     expect(addValidationError).not.toHaveBeenCalled();
   });
 
-  it('returns the provisioner policy rejection as a validation error', async () => {
+  it('returns the provisioner policy rejection as the caller-facing error', async () => {
     const policyError = new IssuerMisconfigError({
       reason: 'Bad request',
       description:
-        "Connection request change not allowed by 'SDX.R1.00' policy",
+        "Connection request change not allowed by 'SDX.R1.00' policy Cedar diagnostics: {\"decision\":\"deny\",\"reason\":[\"required-token-exchange\"],\"errors\":[]}",
       status: '400 Bad Request',
       statusCode: 400,
     });
@@ -88,26 +88,27 @@ describe('ConnectionRequest lifecycle guardrails', () => {
     }));
     const addValidationError = jest.fn();
 
-    await config.hooks.validateInput({
-      operation: 'update',
-      existingItem: {
-        clientId: 'client-1',
-        serviceId: 'service-1',
-        policyVersion: 'SDX.R1.00',
-        environment: 'dev',
-        isApproved: true,
-        requesterDetails: '{}',
-        clientResources: '{}',
-        serviceResources: '{}',
-      },
-      originalInput: { isActive: true },
-      resolvedData: { isActive: true },
-      addValidationError,
-    });
-
-    expect(addValidationError).toHaveBeenCalledWith(
-      "Connection policy validation failed: [400] Connection request change not allowed by 'SDX.R1.00' policy"
+    await expect(
+      config.hooks.validateInput({
+        operation: 'update',
+        existingItem: {
+          clientId: 'client-1',
+          serviceId: 'service-1',
+          policyVersion: 'SDX.R1.00',
+          environment: 'dev',
+          isApproved: true,
+          requesterDetails: '{}',
+          clientResources: '{}',
+          serviceResources: '{}',
+        },
+        originalInput: { isActive: true },
+        resolvedData: { isActive: true },
+        addValidationError,
+      })
+    ).rejects.toThrow(
+      "Connection policy validation failed: [400] Connection request change not allowed by 'SDX.R1.00' policy Cedar diagnostics: {\"decision\":\"deny\",\"reason\":[\"required-token-exchange\"],\"errors\":[]}"
     );
+    expect(addValidationError).not.toHaveBeenCalled();
   });
 
   it('requires explicit lifecycle actions for activity changes', async () => {

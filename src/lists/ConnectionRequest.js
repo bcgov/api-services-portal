@@ -329,7 +329,7 @@ module.exports = {
       } catch (err) {
         logger.error('Connection policy validation failed: %s', err);
         if (err instanceof IssuerMisconfigError) {
-          addValidationError(
+          throw new UserAssertionError(
             `Connection policy validation failed: ${clientMessageForIssuerMisconfig(
               err.errors[0]
             )}`

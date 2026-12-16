@@ -90,16 +90,22 @@ export class PatternsEvaluatorService {
     service: ServiceCatalogEntry,
     connection: ConnectionRequestInput
   ): Promise<PatternOutput[]> {
+    let effectiveConnection = connection;
+
     // Evaluate submitted resources for preview, apply and diff
     // actions, not for delete
     if (action !== 'delete') {
-      await this.validateConnectionRequest(action, service, connection);
+      effectiveConnection = await this.validateConnectionRequest(
+        action,
+        service,
+        connection
+      );
     }
 
     // use the gateway patterns to create the resources
     const gatewayPatterns = {
-      ...(connection.clientResources?.gatewayPatterns as any),
-      ...(connection.serviceResources?.gatewayPatterns as any),
+      ...(effectiveConnection.clientResources?.gatewayPatterns as any),
+      ...(effectiveConnection.serviceResources?.gatewayPatterns as any),
     };
 
     this.logger?.debug(
@@ -119,8 +125,8 @@ export class PatternsEvaluatorService {
         parameters: {
           ...{
             connId: id,
-            clientId: connection.clientId,
-            serviceId: connection.serviceId,
+            clientId: effectiveConnection.clientId,
+            serviceId: effectiveConnection.serviceId,
           },
           ...gatewayPatterns[patternName],
         },
@@ -136,7 +142,7 @@ export class PatternsEvaluatorService {
     action: 'preview' | 'apply' | 'diff',
     service: ServiceCatalogEntry,
     connection: ConnectionRequestInput
-  ): Promise<void> {
+  ): Promise<ConnectionRequestInput> {
     if (connection.environment !== service.environment) {
       throw new BadRequestError(
         `Connection request environment '${connection.environment}' does not match service environment '${service.environment}'`
@@ -151,22 +157,40 @@ export class PatternsEvaluatorService {
             connection.environment
           )
         : undefined;
+    const preflightContext = {
+      environment: connection.environment,
+      environmentConfig,
+      service,
+      requesterDetails: connection.requesterDetails,
+      managedApplicationScopes,
+    };
     this.policyService.preflightConnectionRequest(
       connection.policyVersion || '',
+      preflightContext
+    );
+    const enforcedResources = this.policyService.enforceConnectionResources(
+      connection.policyVersion || '',
+      preflightContext,
       {
-        environment: connection.environment,
-        environmentConfig,
-        service,
-        requesterDetails: connection.requesterDetails,
-        managedApplicationScopes,
+        clientResources: connection.clientResources,
+        serviceResources: connection.serviceResources,
       }
     );
+    const effectiveConnection = {
+      ...connection,
+      ...enforcedResources,
+    } as ConnectionRequestInput;
 
-    // Defaults are generated for new requests. Updates must reach Cedar
-    // unchanged so missing required settings are rejected, not restored.
-    const combinedScopes = [...(connection.requesterDetails?.scopes || [])];
-    if (connection.requesterDetails?.service?.privacyZone) {
-      combinedScopes.push(connection.requesterDetails.service.privacyZone);
+    // Defaults are generated for new requests. Update enforcement rejects
+    // missing or conflicting required upgrades while preserving authoritative
+    // scope refreshes and legacy audience normalization before Cedar runs.
+    const combinedScopes = [
+      ...(effectiveConnection.requesterDetails?.scopes || []),
+    ];
+    if (effectiveConnection.requesterDetails?.service?.privacyZone) {
+      combinedScopes.push(
+        effectiveConnection.requesterDetails.service.privacyZone
+      );
     }
 
     const {
@@ -174,7 +198,7 @@ export class PatternsEvaluatorService {
       proposedConfiguration: _proposedConfiguration,
       lifecycleIntent: _lifecycleIntent,
       ...policyConnection
-    } = connection;
+    } = effectiveConnection;
     const policyContext = {
       ...policyConnection,
       combinedScopes,
@@ -189,19 +213,20 @@ export class PatternsEvaluatorService {
 
     this.logger?.debug('Evaluating policy with %j', policyContext);
     const policyResult = this.policyService.validateConnectionRequest(
-      connection.policyVersion || '',
+      effectiveConnection.policyVersion || '',
       policyContext
     );
     if (!policyResult.allowed) {
       this.logger?.error('Policy check failed: %j', policyResult);
       throw withDetails(
         new BadRequestError(
-          `Connection request change not allowed by '${connection.policyVersion}' policy`
+          `Connection request change not allowed by '${effectiveConnection.policyVersion}' policy`
         ),
         { reason: policyResult }
       );
     }
     this.logger?.debug('Policy check passed: %j', policyResult);
+    return effectiveConnection;
   }
 
   /**

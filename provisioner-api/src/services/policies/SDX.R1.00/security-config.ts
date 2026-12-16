@@ -239,16 +239,23 @@ export interface R1ConnectionResources {
   serviceResources: Record<string, unknown>;
 }
 
+export interface R1SecurityEnforcementOptions {
+  requireManagedUpgrades?: boolean;
+}
+
 /**
  * Applies the authoritative settings to stored connection resource snapshots.
- * Missing managed settings are expanded in place; a supplied setting must
- * already match the canonical value or the request fails closed.
+ * Missing managed settings are expanded for defaults. Validation can require
+ * security upgrades to be present so a submitted connection is never repaired
+ * before policy evaluation. A supplied setting must already match the
+ * canonical value or the request fails closed.
  */
 export function enforceR1SecurityConfig(
   input: R1SecurityConfigInput & {
     clientResources: unknown;
     serviceResources: unknown;
-  }
+  },
+  options: R1SecurityEnforcementOptions = {}
 ): R1ConnectionResources {
   const security = buildR1SecurityConfig(input);
   const clientResources = cloneRecord(input.clientResources);
@@ -300,21 +307,24 @@ export function enforceR1SecurityConfig(
     'token',
     security.consumer.token,
     input.environment,
-    'clientResources.gatewayPatterns.sdx-p2p-consumer.r1.upgrades.token'
+    'clientResources.gatewayPatterns.sdx-p2p-consumer.r1.upgrades.token',
+    options.requireManagedUpgrades
   );
   setManagedSetting(
     consumerUpgrades,
     'acl',
     security.consumer.acl,
     input.environment,
-    'clientResources.gatewayPatterns.sdx-p2p-consumer.r1.upgrades.acl'
+    'clientResources.gatewayPatterns.sdx-p2p-consumer.r1.upgrades.acl',
+    options.requireManagedUpgrades
   );
   setManagedTokenExchange(
     consumerUpgrades,
     'tokenExchange',
     security.consumer.tokenExchange,
     input.environment,
-    'clientResources.gatewayPatterns.sdx-p2p-consumer.r1.upgrades.tokenExchange'
+    'clientResources.gatewayPatterns.sdx-p2p-consumer.r1.upgrades.tokenExchange',
+    options.requireManagedUpgrades
   );
   consumerPattern.upgrades = consumerUpgrades;
 
@@ -348,7 +358,8 @@ export function enforceR1SecurityConfig(
     security.provider.token,
     providerAudience(input.service),
     input.environment,
-    'serviceResources.gatewayPatterns.sdx-p2p-provider.r1.upgrades.token'
+    'serviceResources.gatewayPatterns.sdx-p2p-provider.r1.upgrades.token',
+    options.requireManagedUpgrades
   );
   providerPattern.upgrades = providerUpgrades;
 
@@ -367,9 +378,17 @@ function setManagedTokenExchange(
   key: string,
   canonical: Record<string, unknown>,
   environment: string | undefined,
-  path: string
+  path: string,
+  required = false
 ): void {
   if (!(key in target)) {
+    if (required) {
+      throw managedSettingError(
+        environment,
+        path,
+        'is required for managed SDX.R1.00 connections'
+      );
+    }
     target[key] = canonical;
     return;
   }
@@ -404,8 +423,16 @@ function setManagedProviderToken(
   canonical: Record<string, unknown>,
   formerProviderAudience: string | undefined,
   environment: string | undefined,
-  path: string
+  path: string,
+  required = false
 ): void {
+  if (!(key in target) && required) {
+    throw managedSettingError(
+      environment,
+      path,
+      'is required for managed SDX.R1.00 connections'
+    );
+  }
   if (key in target && !isDeepStrictEqual(target[key], canonical)) {
     const formerCanonical = {
       ...canonical,
@@ -469,8 +496,16 @@ function setManagedSetting(
   key: string,
   canonical: unknown,
   environment: string | undefined,
-  path: string
+  path: string,
+  required = false
 ): void {
+  if (!(key in target) && required) {
+    throw managedSettingError(
+      environment,
+      path,
+      'is required for managed SDX.R1.00 connections'
+    );
+  }
   if (key in target && !isDeepStrictEqual(target[key], canonical)) {
     throw managedSettingError(
       environment,

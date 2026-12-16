@@ -49,6 +49,18 @@ export function issuerMisconfigFromHttpError(
       payload.message ||
       payload.error_description ||
       '';
+    const policyResult = payload.details?.reason;
+    if (
+      error.description &&
+      policyResult &&
+      typeof policyResult === 'object'
+    ) {
+      error.description += ` Cedar diagnostics: ${JSON.stringify({
+        decision: policyResult.decision,
+        reason: policyResult.reason,
+        errors: policyResult.errors,
+      })}`;
+    }
     if (
       !error.description &&
       payload.details !== undefined &&

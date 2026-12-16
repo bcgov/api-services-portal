@@ -60,6 +60,31 @@ describe('issuer misconfig error mapping', () => {
     );
   });
 
+  it('includes Cedar diagnostics with a policy rejection detail', () => {
+    const detail = issuerMisconfigFromHttpError(
+      400,
+      'Bad Request',
+      JSON.stringify({
+        title: 'Bad request',
+        status: 400,
+        detail:
+          "Connection request change not allowed by 'SDX.R1.00' policy",
+        details: {
+          reason: {
+            allowed: false,
+            decision: 'deny',
+            reason: ['required-token-exchange'],
+            errors: [],
+          },
+        },
+      })
+    );
+
+    expect(clientMessageForIssuerMisconfig(detail)).toBe(
+      "[400] Connection request change not allowed by 'SDX.R1.00' policy Cedar diagnostics: {\"decision\":\"deny\",\"reason\":[\"required-token-exchange\"],\"errors\":[]}"
+    );
+  });
+
   it('keeps the upstream gwa-api error and request id from a provisioner 502', () => {
     const detail = issuerMisconfigFromHttpError(
       502,
