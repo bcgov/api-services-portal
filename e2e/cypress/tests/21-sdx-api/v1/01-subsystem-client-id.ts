@@ -13,16 +13,16 @@ describe('SDX catalog subsystem lookup by client ID', () => {
     })
   })
 
-  it('distinguishes identical member IDs and subsystem names by member class', () => {
-    const memberId = uuidv4().slice(0, 8).toUpperCase()
+  function verifyLookups(members: { memberId: string; memberClass: string }[]) {
     const subsystem = uniqueSubsystemName()
-    const organizations = ['MIN', 'USR'].map((memberClass) => ({
+    const organizations = members.map(({ memberId, memberClass }) => ({
       name: `sdx-${memberClass}-${memberId}`.toLowerCase(),
+      memberId,
       memberClass,
     }))
 
     for (const org of organizations) {
-      registerHostOrganization(org.name, memberId, org.memberClass).then(
+      registerHostOrganization(org.name, org.memberId, org.memberClass).then(
         ({ apiRes: { status, body } }: any) => {
           expect(status, body.message).to.equal(200)
         }
@@ -33,7 +33,7 @@ describe('SDX catalog subsystem lookup by client ID', () => {
     }
 
     for (const org of organizations) {
-      const clientId = `${org.memberClass}.${memberId}.${subsystem}`
+      const clientId = `${org.memberClass}.${org.memberId}.${subsystem}`
       cy.callAPI(`ds/api/sdx/v1/catalog/subsystems/${clientId}`, 'GET').then(
         ({ apiRes: { status, body } }: any) => {
           expect(status, body.message).to.equal(200)
@@ -42,5 +42,29 @@ describe('SDX catalog subsystem lookup by client ID', () => {
         }
       )
     }
+  }
+
+  it('distinguishes identical member IDs and subsystem names by member class', () => {
+    const memberId = uuidv4().slice(0, 8).toUpperCase()
+    verifyLookups([
+      { memberId, memberClass: 'MIN' },
+      { memberId, memberClass: 'USR' },
+    ])
+  })
+
+  it('matches the complete member ID when one ID is a prefix of another', () => {
+    const memberId = uuidv4().slice(0, 8).toUpperCase()
+    verifyLookups([
+      { memberId, memberClass: 'MIN' },
+      { memberId: `${memberId}2`, memberClass: 'MIN' },
+    ])
+  })
+
+  it('matches the complete member class when one class is a prefix of another', () => {
+    const memberId = uuidv4().slice(0, 8).toUpperCase()
+    verifyLookups([
+      { memberId, memberClass: 'MIN' },
+      { memberId, memberClass: 'MIN2' },
+    ])
   })
 })
