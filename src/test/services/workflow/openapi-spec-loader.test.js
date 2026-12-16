@@ -67,6 +67,42 @@ paths: {}
     expect(result.spec).toContain('x-csbc-api-standard-ruleset: basic-ruleset');
   });
 
+  it('stores only string tags for each operation across paths and methods', async () => {
+    mockValidateRuleset.mockResolvedValue({
+      version: 'v0.3.0-test',
+      ruleset: 'basic-ruleset',
+    });
+
+    const result = await LoadOpenAPISpec(
+      {},
+      {
+        organization: 'ministry-of-citz',
+        subsystem: 'MY-SVC',
+        environment: 'dev',
+        spec: `
+openapi: 3.1.0
+info:
+  title: Test API
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      tags: [Items, Search]
+    post: {}
+  /orders:
+    get:
+      tags: [Orders, 42, null, History]
+`,
+      }
+    );
+
+    expect(JSON.parse(result.operations)).toMatchObject([
+      { path: '/items', method: 'GET', tags: ['Items', 'Search'] },
+      { path: '/items', method: 'POST', tags: [] },
+      { path: '/orders', method: 'GET', tags: ['Orders', 'History'] },
+    ]);
+  });
+
   it.each(['YAML', 'JSON'])(
     'ignores path metadata and preserves real operations in %s',
     async (format) => {
@@ -131,6 +167,7 @@ paths: {}
           method: 'GET',
           path: '/items/{id}',
           summary: 'Read an item',
+          tags: [],
           scopes: [{ name: 'items:read', description: 'Read items' }],
         },
         {
@@ -138,6 +175,7 @@ paths: {}
           method: 'POST',
           path: '/items/{id}',
           summary: 'Create an item',
+          tags: [],
           scopes: [],
         },
       ]);
@@ -193,6 +231,7 @@ paths: {}
           method: 'GET',
           path: '/items',
           summary: '',
+          tags: [],
           scopes: [],
         },
       ]);
