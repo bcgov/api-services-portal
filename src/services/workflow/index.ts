@@ -26,7 +26,10 @@ export { DeleteAccess, AfterDeleteAccess } from './delete-access';
 
 export { DeleteIssuerValidate } from './delete-issuer';
 
-export { DeleteGatewayConfig } from './delete-gateway-config';
+export {
+  DeleteGatewayConfig,
+  DeleteGatewayConsumerPlugins,
+} from './delete-gateway-config';
 
 export {
   DeleteEnvironment,

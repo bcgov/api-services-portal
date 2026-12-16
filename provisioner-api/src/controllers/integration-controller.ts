@@ -41,6 +41,19 @@ export class IntegrationController {
   async getIntegrationAllowedServices(
     input: GetSubsystemAllowedServicesInput
   ): Promise<TIntegrationAccessRequest> {
+    const held =
+      input.status === 'pending'
+        ? await this.services.cssOnboarding.getHeldAccessRequest(
+            input.integrationClientId
+          )
+        : undefined;
+    if (held) {
+      return this.services.integrationAccess.buildAllowedAccessFromHeldRequest(
+        input.integrationClientId,
+        input.environment,
+        held
+      );
+    }
     return this.services.integrationAccess.buildIntegrationAllowedServices(
       input.integrationClientId,
       input.environment,
@@ -60,7 +73,10 @@ export class IntegrationController {
           input.integrationId
         );
 
-      if (!registered) {
+      if (
+        !registered ||
+        (await this.services.cssOnboarding.getHeldAccessRequest(input.integrationId))
+      ) {
         const result = await this.services.cssOnboarding.hold(
           input.integrationId,
           submissionId,

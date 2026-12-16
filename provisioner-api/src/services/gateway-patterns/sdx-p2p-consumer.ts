@@ -1,3 +1,8 @@
+import type { GatewayAdminService } from '../gateway-admin-service.js';
+import {
+  organizationKeySetName,
+  requireOrganizationSigning,
+} from './org-signing.js';
 import { FastifyBaseLogger } from 'fastify/types/logger.js';
 import type {
   RuntimeGroup,
@@ -70,7 +75,8 @@ export class SDXP2PConsumerPattern implements PatternProcessor {
 
   constructor(
     private readonly api: SdxMemberApiClient,
-    private readonly logger?: FastifyBaseLogger
+    private readonly logger?: FastifyBaseLogger,
+    private readonly gatewayAdmin?: GatewayAdminService
   ) {}
 
   id = () => SDXP2PConsumerPattern.ID;
@@ -78,7 +84,8 @@ export class SDXP2PConsumerPattern implements PatternProcessor {
   deleteHandling = () => 'delete' as const;
 
   async inject(
-    inputs: SDXP2PConsumerPatternConfig
+    inputs: SDXP2PConsumerPatternConfig,
+    ctx?: { action?: string }
   ): Promise<SDXP2PConsumerPatternData> {
     const { api } = this;
 
@@ -181,6 +188,17 @@ export class SDXP2PConsumerPattern implements PatternProcessor {
       true,
       `Service subsystem does not have a runtime group for environment '${environment}'`
     );
+
+    if (
+      ctx?.action !== 'delete' &&
+      Object.prototype.hasOwnProperty.call(inputs.upgrades || {}, 'counterSign')
+    ) {
+      await requireOrganizationSigning(
+        this.gatewayAdmin,
+        orgClient.member,
+        overrideRG || (clientRG as RuntimeGroup)
+      );
+    }
 
     return {
       gatewayId: orgClient.gateway.id,
@@ -286,11 +304,7 @@ function transformer(tags: string[], data: SDXP2PConsumerPatternData) {
     tags,
     config: {
       remove: {
-        headers: [
-          'X-Client-Id',
-          'X-SDX-Client-Subsystem-Id',
-          'X-Service-Id',
-        ],
+        headers: ['X-Client-Id', 'X-SDX-Client-Subsystem-Id', 'X-Service-Id'],
       },
       add: {
         headers: [
@@ -411,12 +425,12 @@ function upgradeToTrustKMS(
   inputs: SDXP2PConsumerPatternConfig
 ) {
   const member = data.client.member;
-  const memberText = `${member.memberClass}.${member.memberId}`.toLowerCase();
 
-  const key_id = `urn:ca:bc:sdx:org:${memberText}:${data.clientRuntimeGroup.environment}:0`;
+  const keySetName = organizationKeySetName(
+    member,
+    data.clientRuntimeGroup.environment!
+  );
 
-  // Org KMS keys keep a fixed :0 kid; random-kid rotation applies to edge
-  // signing keys (trust-sign / token-exchange), not trust-kms.
   return {
     name: 'trust-kms',
     tags: tags,
@@ -426,7 +440,8 @@ function upgradeToTrustKMS(
       signature_header_key: 'X-Edge-Token',
       signature_algorithm:
         inputs.upgrades.counterSign?.signatureAlgorithm || 'ECDSA_SHA_512',
-      key_id,
+      backend: 'local',
+      keyset_name: keySetName,
     },
   };
 }

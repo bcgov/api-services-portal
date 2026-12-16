@@ -133,7 +133,7 @@ funnel through the same shared code: `CreateNamespaceForSubsystem` /
   creator by any path yet; it must be granted separately (e.g. by whoever holds
   `System.Manage`/existing `Subsystem.Manage` on that gateway).
 - Separately, `GatewayConfig.Publish` and `Namespace.Manage` on that same namespace resource are
-  also granted to the `sdx-provisioner` service-account **client** via a UMA policy
+  also granted to the `p2p-provisioner` service-account **client** via a UMA policy
   (`createSDXNamespace`, `src/services/workflow/create-namespace-sdx.ts:318-323`) — not the
   user, and out of scope for "what a human gets."
 

@@ -37,9 +37,9 @@ jobs:
         id: set-deploy-id
 
       - name: Install oc
-        uses: redhat-actions/oc-installer@v1
+        uses: redhat-actions/openshift-tools-installer@v1
         with:
-          version: '4.6'
+          oc: '4.18'
 
       - name: Authenticate to silver and set context
         env:

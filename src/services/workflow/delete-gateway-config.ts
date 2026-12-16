@@ -71,3 +71,39 @@ export const DeleteGatewayConfig = async (
     );
   }
 };
+
+/**
+ * Delete a consumer's plugins, as Kong does when the consumer is deleted.
+ * This includes consumer controls (per-consumer rate limits), which also
+ * reference a service or route.
+ */
+export const DeleteGatewayConsumerPlugins = async (
+  context: any,
+  consumerId: string
+) => {
+  const batchService = new BatchService(context);
+
+  const consumers = await batchService.list(
+    'allGatewayConsumers',
+    'id',
+    consumerId,
+    ['plugins { id }']
+  );
+
+  const pluginIds: string[] = (consumers[0]?.plugins ?? []).map(
+    (pg: GatewayPlugin) => pg.id
+  );
+  if (pluginIds.length == 0) {
+    return;
+  }
+
+  logger.debug('Deleting plugins %j of consumer %s', pluginIds, consumerId);
+  // removeAll logs a failure and returns null rather than throwing. Throw here
+  // so the consumer is not deleted: its link to the plugins cascades on
+  // delete, so the plugin rows (and their config) would be left as orphans.
+  // The consumer stays, and the next feeder sync retries the delete.
+  const result = await batchService.removeAll('GatewayPlugin', pluginIds);
+  if (result == null) {
+    throw new Error(`Failed to delete the plugins of consumer ${consumerId}`);
+  }
+};

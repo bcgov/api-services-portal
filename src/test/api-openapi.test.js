@@ -5,6 +5,7 @@ jest.mock('../controllers/ioc/registry', () => ({
 }));
 
 const { ApiOpenapiApp } = require('../api-openapi');
+const { ConflictError } = require('../services/conflict-error');
 
 describe('ApiOpenapiApp', () => {
   const originalValidationApiUrl = process.env.OAS_VALIDATION_API_URL;
@@ -75,5 +76,40 @@ describe('ApiOpenapiApp', () => {
     expect(() => new ApiOpenapiApp().prepareMiddleware({})).toThrow(
       "SDX_ENVIRONMENTS contains invalid environment label(s) 'APS TEST'"
     );
+  });
+
+  it('returns a ConflictError as a 409 JSON response', async () => {
+    process.env.OAS_VALIDATION_API_URL = 'https://validation.local';
+    process.env.SDX_UI_URL = 'https://sdx.local';
+    process.env.SDX_ENVIRONMENTS = 'apsdev';
+
+    const api = new ApiOpenapiApp();
+    api.prepareV1 = jest.fn();
+    api.prepareV2 = jest.fn();
+    api.prepareV3 = jest.fn();
+    api.prepareSDXV1 = jest.fn((app) => {
+      app.get('/conflict', (_req, _res, next) =>
+        next(new ConflictError('Gateway contains routes'))
+      );
+    });
+
+    const app = api.prepareMiddleware({ keystone: {} });
+    const server = app.listen(0);
+
+    try {
+      await new Promise((resolve) => server.once('listening', resolve));
+      const { port } = server.address();
+      const response = await fetch(`http://127.0.0.1:${port}/conflict`);
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toEqual({
+        code: 'conflict',
+        message: 'Gateway contains routes',
+      });
+    } finally {
+      await new Promise((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve()))
+      );
+    }
   });
 });

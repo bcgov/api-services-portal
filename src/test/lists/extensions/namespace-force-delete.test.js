@@ -54,7 +54,7 @@ describe('forceDeleteNamespace', () => {
   const context = {
     createContext: () => ({ noauth: true }),
     sudo: () => ({ sudo: true }),
-    req: { oauth_user: { azp: 'sdx-provisioner' } },
+    req: { oauth_user: { azp: 'p2p-provisioner' } },
   };
   // Keycloak state the teardown changes: namespace groups and UMA resources
   let groups, resources, deleteResourceSet, updateGroup;
@@ -113,7 +113,7 @@ describe('forceDeleteNamespace', () => {
       { sudo: true },
       'subject-token',
       ns,
-      'sdx-provisioner'
+      'p2p-provisioner'
     );
     expect(groups[ns].attributes.decommissioned).toEqual(['true']);
     expect(resources).toEqual({});

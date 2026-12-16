@@ -82,7 +82,7 @@ test('allows a fully configured R0 privacy-zone token-exchange request', () => {
     action: 'CREATE',
     globals: {
       environment: {
-        client_id: 'sdx-provisioner',
+        client_id: 'p2p-provisioner',
         oauth_token_url: 'https://aps.example/oauth/token',
         kong_admin_url: 'http://kong-admin.example',
         gwa_api_url: 'https://gwa.example',
@@ -122,7 +122,7 @@ test('allows a fully configured R0 privacy-zone token-exchange request', () => {
       globals: {
         managedApplicationScopes: ['demo.read'],
         environment: {
-          client_id: 'sdx-provisioner',
+          client_id: 'p2p-provisioner',
           oauth_token_url: 'https://aps.example/oauth/token',
           kong_admin_url: 'http://kong-admin.example',
           gwa_api_url: 'https://gwa.example',
