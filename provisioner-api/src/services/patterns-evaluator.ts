@@ -70,8 +70,16 @@ export class PatternsEvaluatorService {
         integrationAccessService,
         logger
       ),
-      [SDXP2PConsumerPattern.ID]: new SDXP2PConsumerPattern(sdx, logger, gatewayAdmin),
-      [SDXP2PProviderPattern.ID]: new SDXP2PProviderPattern(sdx, logger, gatewayAdmin),
+      [SDXP2PConsumerPattern.ID]: new SDXP2PConsumerPattern(
+        sdx,
+        logger,
+        gatewayAdmin
+      ),
+      [SDXP2PProviderPattern.ID]: new SDXP2PProviderPattern(
+        sdx,
+        logger,
+        gatewayAdmin
+      ),
       [SDXRuntimeGroupPattern.ID]: new SDXRuntimeGroupPattern(sdx, logger),
       [SDXServicePattern.ID]: new SDXServicePattern(sdx, logger),
       [SDXServiceOpsPattern.ID]: new SDXServiceOpsPattern(sdx, logger),
@@ -90,6 +98,12 @@ export class PatternsEvaluatorService {
     service: ServiceCatalogEntry,
     connection: ConnectionRequestInput
   ): Promise<PatternOutput[]> {
+    if (connection.environment !== service.environment) {
+      throw new BadRequestError(
+        `Connection request environment '${connection.environment}' does not match service environment '${service.environment}'`
+      );
+    }
+
     let effectiveConnection = connection;
 
     // Evaluate submitted resources for preview, apply and diff

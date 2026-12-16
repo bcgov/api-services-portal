@@ -124,12 +124,10 @@ test('connection changes evaluate submitted resources without reapplying default
   const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const { resetEnvironmentsCache } = await import(
-    '../../../config/environments.js'
-  );
-  const { PatternsEvaluatorService } = await import(
-    '../../patterns-evaluator.js'
-  );
+  const { resetEnvironmentsCache } =
+    await import('../../../config/environments.js');
+  const { PatternsEvaluatorService } =
+    await import('../../patterns-evaluator.js');
   const context = connectionContext('SDX.R1.00', true);
   const directory = mkdtempSync(join(tmpdir(), 'connection-policy-'));
   const previousPath = process.env.ENVIRONMENTS_CONFIG_FILE;
@@ -320,6 +318,22 @@ test('connection changes evaluate submitted resources without reapplying default
       'delete',
       service,
       removed
+    );
+
+    generated = 0;
+    await assert.rejects(
+      evaluator.buildResourcesUsingConnectionRequest(
+        'connection-1',
+        'delete',
+        { ...service, environment: 'test' },
+        removed
+      ),
+      /does not match service environment/
+    );
+    assert.equal(
+      generated,
+      0,
+      'Environment mismatch must be rejected before delete resources are built'
     );
   } finally {
     if (previousPath === undefined) delete process.env.ENVIRONMENTS_CONFIG_FILE;

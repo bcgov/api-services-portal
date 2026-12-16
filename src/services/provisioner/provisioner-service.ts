@@ -7,6 +7,7 @@ import {
 } from '../issuerMisconfigError';
 
 const logger = Logger('services.provisioner');
+const DEFAULT_VALIDATION_TIMEOUT_MS = 10000;
 
 type CSRRequest = {
   requester_name: string;
@@ -39,9 +40,16 @@ export type PostPatternsResponse = {
 
 export class ProvisionerService {
   private provisionerUrl: string;
+  private validationTimeoutMs: number;
 
-  constructor(provisionerUrl: string) {
+  constructor(
+    provisionerUrl: string,
+    validationTimeoutMs = timeoutMsFromEnv(
+      process.env.PROVISIONER_VALIDATION_TIMEOUT_MS
+    )
+  ) {
     this.provisionerUrl = provisionerUrl;
+    this.validationTimeoutMs = validationTimeoutMs;
   }
 
   public async validateConnectionRequest(
@@ -50,16 +58,34 @@ export class ProvisionerService {
     const payload = this.connectionRequestPayload(connection);
     logger.debug('Calling %s', `${this.provisionerUrl}/connections/validate`);
 
-    return await fetch(`${this.provisionerUrl}/connections/validate`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    })
-      .then(checkStatus)
-      .then((r) => r.json())
-      .then((r) => r as { valid: true });
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      this.validationTimeoutMs
+    );
+    try {
+      return await fetch(`${this.provisionerUrl}/connections/validate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal as any,
+      })
+        .then(checkStatus)
+        .then((r) => r.json())
+        .then((r) => r as { valid: true });
+    } catch (err) {
+      if ((err as any)?.name === 'AbortError') {
+        logger.error(
+          'Provisioner connection validation timed out after %dms',
+          this.validationTimeoutMs
+        );
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   private connectionRequestPayload(connection: ConnectionRequest) {
@@ -271,6 +297,13 @@ export class ProvisionerService {
 
     return res;
   }
+}
+
+function timeoutMsFromEnv(value?: string): number {
+  const timeoutMs = Number(value);
+  return Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : DEFAULT_VALIDATION_TIMEOUT_MS;
 }
 
 async function checkStatus(res: any) {
