@@ -27,6 +27,21 @@ describe('SDX catalog subsystem lookup by client ID', () => {
           expect(status, body.message).to.equal(200)
         }
       )
+      cy.setRequestBody({
+        name: org.name,
+        parent: '/ca.bc.gov',
+        members: [
+          {
+            member: { email: 'janis@testmail.com' },
+            roles: ['organization-admin', 'system-admin'],
+          },
+        ],
+      })
+      cy.callAPI('ds/api/v3/organizations/ca.bc.gov/access', 'PUT').then(
+        ({ apiRes: { status, body } }: any) => {
+          expect(status, body.message).to.equal(204)
+        }
+      )
       createSubsystem(org, subsystem, ({ result }: any) => {
         expect(result).to.equal('created')
       })
