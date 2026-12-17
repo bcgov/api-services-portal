@@ -70,8 +70,16 @@ export class PatternsEvaluatorService {
         integrationAccessService,
         logger
       ),
-      [SDXP2PConsumerPattern.ID]: new SDXP2PConsumerPattern(sdx, logger, gatewayAdmin),
-      [SDXP2PProviderPattern.ID]: new SDXP2PProviderPattern(sdx, logger, gatewayAdmin),
+      [SDXP2PConsumerPattern.ID]: new SDXP2PConsumerPattern(
+        sdx,
+        logger,
+        gatewayAdmin
+      ),
+      [SDXP2PProviderPattern.ID]: new SDXP2PProviderPattern(
+        sdx,
+        logger,
+        gatewayAdmin
+      ),
       [SDXRuntimeGroupPattern.ID]: new SDXRuntimeGroupPattern(sdx, logger),
       [SDXServicePattern.ID]: new SDXServicePattern(sdx, logger),
       [SDXServiceOpsPattern.ID]: new SDXServiceOpsPattern(sdx, logger),
@@ -98,88 +106,14 @@ export class PatternsEvaluatorService {
 
     let effectiveConnection = connection;
 
-    // only do the policy check and enforcement for preview, apply and diff
+    // Evaluate submitted resources for preview, apply and diff
     // actions, not for delete
     if (action !== 'delete') {
-      const environmentConfig = loadEnvironments()[connection.environment];
-      const managedApplicationScopes =
-        connection.policyVersion === 'SDX.R1.00'
-          ? managedApplicationScopesForEnvironment(
-              await this.sdx.listCatalogScopes(),
-              connection.environment
-            )
-          : undefined;
-      const preflightContext = {
-        environment: connection.environment,
-        environmentConfig,
-        service,
-        requesterDetails: connection.requesterDetails,
-        managedApplicationScopes,
-      };
-      this.policyService.preflightConnectionRequest(
-        connection.policyVersion || '',
-        preflightContext
-      );
-      const enforcedResources = this.policyService.enforceConnectionResources(
-        connection.policyVersion || '',
-        preflightContext,
-        {
-          clientResources: connection.clientResources,
-          serviceResources: connection.serviceResources,
-        }
-      );
-      effectiveConnection = { ...connection, ...enforcedResources };
-
-      const combinedScopes = [
-        ...(effectiveConnection.requesterDetails?.scopes || []),
-      ];
-      if (effectiveConnection.requesterDetails?.service?.privacyZone) {
-        combinedScopes.push(
-          effectiveConnection.requesterDetails.service.privacyZone
-        );
-      }
-
-      const {
-        provisionerStatus: _provisionerStatus,
-        proposedConfiguration: _proposedConfiguration,
-        lifecycleIntent: _lifecycleIntent,
-        ...policyConnection
-      } = effectiveConnection;
-      const policyContext = {
-        ...policyConnection,
-        combinedScopes,
+      effectiveConnection = await this.validateConnectionRequest(
         action,
-        globals: {
-          environment: environmentConfig,
-          // R0's schema does not declare this field. Cedar rejects the whole
-          // request when it is present, so only R1 receives it.
-          ...(managedApplicationScopes
-            ? { managedApplicationScopes }
-            : {}),
-        },
-      };
-
-      this.logger?.debug('Evaluting policy with %j', policyContext);
-
-      // run the policy check
-      const policyResult = this.policyService.validateConnectionRequest(
-        effectiveConnection.policyVersion || '',
-        policyContext
+        service,
+        connection
       );
-
-      if (!policyResult.allowed) {
-        this.logger?.error('Policy check failed: %j', policyResult);
-        throw withDetails(
-          new BadRequestError(
-            `Connection request change not allowed by '${effectiveConnection.policyVersion}' policy`
-          ),
-          {
-            reason: policyResult,
-          }
-        );
-      }
-
-      this.logger?.debug('Policy check passed: %j', policyResult);
     }
 
     // use the gateway patterns to create the resources
@@ -205,8 +139,8 @@ export class PatternsEvaluatorService {
         parameters: {
           ...{
             connId: id,
-            clientId: connection.clientId,
-            serviceId: connection.serviceId,
+            clientId: effectiveConnection.clientId,
+            serviceId: effectiveConnection.serviceId,
           },
           ...gatewayPatterns[patternName],
         },
@@ -216,6 +150,97 @@ export class PatternsEvaluatorService {
     }
 
     return results;
+  }
+
+  async validateConnectionRequest(
+    action: 'preview' | 'apply' | 'diff',
+    service: ServiceCatalogEntry,
+    connection: ConnectionRequestInput
+  ): Promise<ConnectionRequestInput> {
+    if (connection.environment !== service.environment) {
+      throw new BadRequestError(
+        `Connection request environment '${connection.environment}' does not match service environment '${service.environment}'`
+      );
+    }
+
+    const environmentConfig = loadEnvironments()[connection.environment];
+    const managedApplicationScopes =
+      connection.policyVersion === 'SDX.R1.00'
+        ? managedApplicationScopesForEnvironment(
+            await this.sdx.listCatalogScopes(),
+            connection.environment
+          )
+        : undefined;
+    const preflightContext = {
+      environment: connection.environment,
+      environmentConfig,
+      service,
+      requesterDetails: connection.requesterDetails,
+      managedApplicationScopes,
+    };
+    this.policyService.preflightConnectionRequest(
+      connection.policyVersion || '',
+      preflightContext
+    );
+    const enforcedResources = this.policyService.enforceConnectionResources(
+      connection.policyVersion || '',
+      preflightContext,
+      {
+        clientResources: connection.clientResources,
+        serviceResources: connection.serviceResources,
+      }
+    );
+    const effectiveConnection = {
+      ...connection,
+      ...enforcedResources,
+    } as ConnectionRequestInput;
+
+    // Defaults are generated for new requests. Update enforcement rejects
+    // missing or conflicting required upgrades while preserving authoritative
+    // scope refreshes and legacy audience normalization before Cedar runs.
+    const combinedScopes = [
+      ...(effectiveConnection.requesterDetails?.scopes || []),
+    ];
+    if (effectiveConnection.requesterDetails?.service?.privacyZone) {
+      combinedScopes.push(
+        effectiveConnection.requesterDetails.service.privacyZone
+      );
+    }
+
+    const {
+      provisionerStatus: _provisionerStatus,
+      proposedConfiguration: _proposedConfiguration,
+      lifecycleIntent: _lifecycleIntent,
+      ...policyConnection
+    } = effectiveConnection;
+    const policyContext = {
+      ...policyConnection,
+      combinedScopes,
+      action,
+      globals: {
+        environment: environmentConfig,
+        // R0's schema does not declare this field. Cedar rejects the whole
+        // request when it is present, so only R1 receives it.
+        ...(managedApplicationScopes ? { managedApplicationScopes } : {}),
+      },
+    };
+
+    this.logger?.debug('Evaluating policy with %j', policyContext);
+    const policyResult = this.policyService.validateConnectionRequest(
+      effectiveConnection.policyVersion || '',
+      policyContext
+    );
+    if (!policyResult.allowed) {
+      this.logger?.error('Policy check failed: %j', policyResult);
+      throw withDetails(
+        new BadRequestError(
+          `Connection request change not allowed by '${effectiveConnection.policyVersion}' policy`
+        ),
+        { reason: policyResult }
+      );
+    }
+    this.logger?.debug('Policy check passed: %j', policyResult);
+    return effectiveConnection;
   }
 
   /**

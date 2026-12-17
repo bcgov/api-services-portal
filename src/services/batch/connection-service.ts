@@ -24,7 +24,7 @@ import { strict as assert } from 'assert';
 import { assertEqual } from '../../controllers/ioc/assert';
 import { ProvisionerService } from '../provisioner';
 import { recordActivityWithBlob } from '../keystone/activity';
-import { cloneDeep, get, has, isEqual, set, unset } from 'lodash';
+import { cloneDeep, isEqual } from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 const {
   lifecycleActionError,
@@ -33,16 +33,6 @@ const {
 
 const logger = Logger('batch.connection');
 
-const R1_MANAGED_CLIENT_RESOURCE_PATHS = [
-  ['gatewayPatterns', 'sdx-p2p-consumer-access.r1', 'integrationClientId'],
-  ['gatewayPatterns', 'sdx-p2p-consumer.r1', 'upgrades', 'token'],
-  ['gatewayPatterns', 'sdx-p2p-consumer.r1', 'upgrades', 'acl'],
-  ['gatewayPatterns', 'sdx-p2p-consumer.r1', 'upgrades', 'tokenExchange'],
-];
-const R1_MANAGED_SERVICE_RESOURCE_PATHS = [
-  ['gatewayPatterns', 'sdx-p2p-provider.r1', 'upgrades', 'token'],
-  ['gatewayPatterns', 'sdx-p2p-provider.r1', 'upgrades', 'tokenExchange'],
-];
 
 const resourceObject = (value: any): any =>
   typeof value === 'string' ? JSON.parse(value) : value || {};
@@ -162,25 +152,6 @@ const applyConsumerScopeRevocations = (
   };
 };
 
-const preserveManagedR1Settings = (
-  submitted: any,
-  stored: any,
-  managedPaths: string[][]
-): any => {
-  const result = cloneDeep(resourceObject(submitted));
-  const current = resourceObject(stored);
-
-  managedPaths.forEach((path) => {
-    if (has(current, path)) {
-      set(result, path, cloneDeep(get(current, path)));
-    } else {
-      unset(result, path);
-    }
-  });
-
-  return result;
-};
-
 export interface ConnectionRequestUpdateParams {
   client: KeystoneSubsystem;
   service: KeystoneOpenApiSpec;
@@ -235,25 +206,6 @@ class ConnectionService {
       body.clientId,
       body.serviceId
     );
-
-    // Preserve each R1 setting managed by the authoritative policy while
-    // retaining submitted changes to resource settings callers may customize.
-    if (existing?.policyVersion === 'SDX.R1.00') {
-      if (body.clientResources != null) {
-        body.clientResources = preserveManagedR1Settings(
-          body.clientResources,
-          existing.clientResources,
-          R1_MANAGED_CLIENT_RESOURCE_PATHS
-        );
-      }
-      if (body.serviceResources != null) {
-        body.serviceResources = preserveManagedR1Settings(
-          body.serviceResources,
-          existing.serviceResources,
-          R1_MANAGED_SERVICE_RESOURCE_PATHS
-        );
-      }
-    }
 
     const configurationSubmitted = PROPOSAL_FIELDS.some(
       (field) =>

@@ -15,6 +15,87 @@ describe('ProvisionerService connection lifecycle events', () => {
     });
   });
 
+  it('validates a connection synchronously without lifecycle metadata', async () => {
+    fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ valid: true }),
+    });
+    const provisioner = new ProvisionerService('http://provisioner/v1');
+
+    await expect(
+      provisioner.validateConnectionRequest({
+        id: 'connection-1',
+        clientId: 'client-1',
+        serviceId: 'service-1',
+        policyVersion: 'SDX.R1.00',
+        environment: 'dev',
+        isApproved: true,
+        requesterDetails: JSON.stringify({ scopes: ['read'] }),
+        clientResources: JSON.stringify({ client: true }),
+        serviceResources: JSON.stringify({ service: true }),
+        provisionerStatus: JSON.stringify({ operationId: 'operation-1' }),
+        lifecycleIntent: JSON.stringify({ action: 'activate' }),
+      })
+    ).resolves.toEqual({ valid: true });
+
+    expect(fetch).toHaveBeenCalledWith(
+      'http://provisioner/v1/connections/validate',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: 'client-1',
+          serviceId: 'service-1',
+          policyVersion: 'SDX.R1.00',
+          environment: 'dev',
+          isApproved: true,
+          requesterDetails: { scopes: ['read'] },
+          clientResources: { client: true },
+          serviceResources: { service: true },
+          operationId: 'operation-1',
+          lifecycleAction: 'activate',
+        }),
+        signal: expect.anything(),
+      })
+    );
+  });
+
+  it('aborts connection validation after the configured timeout', async () => {
+    jest.useFakeTimers();
+    process.env.PROVISIONER_VALIDATION_TIMEOUT_MS = '25';
+    try {
+      fetch.mockImplementationOnce((_url, options) => {
+        return new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () => {
+            const error = new Error('The operation was aborted');
+            error.name = 'AbortError';
+            reject(error);
+          });
+        });
+      });
+      const provisioner = new ProvisionerService('http://provisioner/v1');
+      const validation = provisioner.validateConnectionRequest({
+        id: 'connection-1',
+        clientId: 'client-1',
+        serviceId: 'service-1',
+        policyVersion: 'SDX.R1.00',
+        environment: 'dev',
+        isApproved: true,
+        requesterDetails: '{}',
+        clientResources: '{}',
+        serviceResources: '{}',
+      });
+
+      jest.advanceTimersByTime(25);
+
+      await expect(validation).rejects.toMatchObject({ name: 'AbortError' });
+      expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    } finally {
+      delete process.env.PROVISIONER_VALIDATION_TIMEOUT_MS;
+      jest.useRealTimers();
+    }
+  });
+
   it('sends the persisted lifecycle operation id to the provisioner', async () => {
     const provisioner = new ProvisionerService('http://provisioner/v1');
 

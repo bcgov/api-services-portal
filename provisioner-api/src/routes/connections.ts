@@ -5,6 +5,7 @@ import {
   ConnectionChangeRequest,
   ConnectionChangeResponse,
   ConnectionDefaultsResponse,
+  ConnectionValidationResponse,
 } from '../schemas/resources.js';
 
 const security = [] as any[];
@@ -12,6 +13,24 @@ const security = [] as any[];
 export const registerResourcesRoutes: FastifyPluginAsyncTypebox = async (
   app
 ) => {
+  app.post(
+    '/connections/validate',
+    {
+      schema: {
+        tags: ['Resource Provisioning'],
+        summary: 'Validate connection request',
+        operationId: 'validateConnection',
+        description:
+          'Evaluate a proposed connection configuration against its SDX policy without persisting or provisioning it.',
+        security,
+        body: Type.Ref(ConnectionChangeRequest),
+        response: { 200: Type.Ref(ConnectionValidationResponse) },
+      },
+    },
+    async (req) =>
+      app.controllers.connections.validateConnectionRequest(req.body)
+  );
+
   app.get(
     '/connection-defaults',
     {

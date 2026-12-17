@@ -7,6 +7,7 @@ import {
 } from '../issuerMisconfigError';
 
 const logger = Logger('services.provisioner');
+const DEFAULT_VALIDATION_TIMEOUT_MS = 10000;
 
 type CSRRequest = {
   requester_name: string;
@@ -39,9 +40,71 @@ export type PostPatternsResponse = {
 
 export class ProvisionerService {
   private provisionerUrl: string;
+  private validationTimeoutMs: number;
 
-  constructor(provisionerUrl: string) {
+  constructor(
+    provisionerUrl: string,
+    validationTimeoutMs = timeoutMsFromEnv(
+      process.env.PROVISIONER_VALIDATION_TIMEOUT_MS
+    )
+  ) {
     this.provisionerUrl = provisionerUrl;
+    this.validationTimeoutMs = validationTimeoutMs;
+  }
+
+  public async validateConnectionRequest(
+    connection: ConnectionRequest
+  ): Promise<{ valid: true }> {
+    const payload = this.connectionRequestPayload(connection);
+    logger.debug('Calling %s', `${this.provisionerUrl}/connections/validate`);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      this.validationTimeoutMs
+    );
+    try {
+      return await fetch(`${this.provisionerUrl}/connections/validate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal as any,
+      })
+        .then(checkStatus)
+        .then((r) => r.json())
+        .then((r) => r as { valid: true });
+    } catch (err) {
+      if ((err as any)?.name === 'AbortError') {
+        logger.error(
+          'Provisioner connection validation timed out after %dms',
+          this.validationTimeoutMs
+        );
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private connectionRequestPayload(connection: ConnectionRequest) {
+    const parseResource = (value: unknown) =>
+      typeof value === 'string' ? JSON.parse(value) : value;
+    const provisionerStatus = parseResource(connection.provisionerStatus) || {};
+    const lifecycleIntent = parseResource(connection.lifecycleIntent) || {};
+    return {
+      clientId: connection.clientId,
+      serviceId: connection.serviceId,
+      policyVersion: connection.policyVersion,
+      environment: connection.environment,
+      isApproved: connection.isApproved,
+      requesterDetails: parseResource(connection.requesterDetails),
+      clientResources: parseResource(connection.clientResources),
+      serviceResources: parseResource(connection.serviceResources),
+      operationId: provisionerStatus.operationId,
+      lifecycleAction: lifecycleIntent.action,
+    };
   }
 
   public async postPatterns(
@@ -131,26 +194,7 @@ export class ProvisionerService {
     let body: string | undefined;
     const request = (async () => {
       try {
-        const provisionerStatus =
-          typeof connection.provisionerStatus === 'string'
-            ? JSON.parse(connection.provisionerStatus || '{}')
-            : connection.provisionerStatus || {};
-        const lifecycleIntent =
-          typeof connection.lifecycleIntent === 'string'
-            ? JSON.parse(connection.lifecycleIntent || '{}')
-            : connection.lifecycleIntent || {};
-        const payload = {
-          clientId: connection.clientId,
-          serviceId: connection.serviceId,
-          policyVersion: connection.policyVersion,
-          environment: connection.environment,
-          isApproved: connection.isApproved,
-          requesterDetails: JSON.parse(connection.requesterDetails),
-          clientResources: JSON.parse(connection.clientResources),
-          serviceResources: JSON.parse(connection.serviceResources),
-          operationId: provisionerStatus.operationId,
-          lifecycleAction: lifecycleIntent.action,
-        };
+        const payload = this.connectionRequestPayload(connection);
 
         logger.debug(
           'Calling %s',
@@ -253,6 +297,13 @@ export class ProvisionerService {
 
     return res;
   }
+}
+
+function timeoutMsFromEnv(value?: string): number {
+  const timeoutMs = Number(value);
+  return Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : DEFAULT_VALIDATION_TIMEOUT_MS;
 }
 
 async function checkStatus(res: any) {

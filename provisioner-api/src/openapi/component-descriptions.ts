@@ -41,6 +41,10 @@ export const componentSchemaDescriptions: Record<
   ConnectionChangeResponse: {
     description: 'Outcome of applying a connection change to SDX.',
   },
+  ConnectionValidationResponse: {
+    description:
+      'Confirmation that a proposed connection configuration satisfies its SDX policy.',
+  },
   ApplyPatternRequest: {
     description:
       'Parameters for evaluating a gateway pattern whose resources are then dispatched.',

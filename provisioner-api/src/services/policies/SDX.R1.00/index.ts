@@ -103,7 +103,7 @@ const preflight: PolicyPreflightFn = (context) => {
 };
 
 const enforceResources: PolicyEnforceResourcesFn = (input) =>
-  enforceR1SecurityConfig(input);
+  enforceR1SecurityConfig(input, { requireManagedUpgrades: true });
 
 export const SDXPolicy = {
   id: 'SDX.R1.00',
