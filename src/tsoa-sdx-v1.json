@@ -65,7 +65,59 @@
         "name": "Subsystems",
         "description": "Organization subsystems"
       }
-    ]
+    ],
+    "specMerging": "recursive",
+    "spec": {
+      "paths": {
+        "/organizations/{org}/oas-services": {
+          "put": {
+            "requestBody": {
+              "required": true,
+              "description": "OpenAPI document, up to 300 KiB. Send YAML and binary bodies unchanged, without JSON string serialization.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "example": {
+                    "openapi": "3.0.3",
+                    "info": {
+                      "title": "Example service",
+                      "version": "1.0.0"
+                    },
+                    "paths": {}
+                  }
+                },
+                "application/yaml": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "example": "openapi: 3.0.3\ninfo:\n  title: Example service\n  version: 1.0.0\npaths: {}\n"
+                },
+                "application/octet-stream": {
+                  "schema": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            },
+            "responses": {
+              "413": {
+                "description": "OpenAPI document exceeds 300 KiB"
+              },
+              "415": {
+                "description": "Unsupported or missing Content-Type"
+              },
+              "422": {
+                "description": "Empty, malformed, or invalid OpenAPI document"
+              }
+            }
+          }
+        }
+      }
+    }
   },
   "routes": {
     "routesDir": "controllers/sdx/v1",

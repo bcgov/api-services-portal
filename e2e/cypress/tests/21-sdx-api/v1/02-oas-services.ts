@@ -1,3 +1,4 @@
+import { parse } from 'yaml'
 import {
   createConnection,
   createSubsystem,
@@ -75,6 +76,49 @@ describe('SDX OpenAPI Services', () => {
           })
         }
       )
+    })
+
+    for (const contentType of ['application/json', 'application/yaml']) {
+      it(`PUT /organizations/{org}/oas-services accepts ${contentType}`, () => {
+        const { org, datasetId } = workingData
+        const subsystem = `SUBSYS-${datasetId.toUpperCase()}`
+        cy.setRequestBody({ name: subsystem })
+        cy.callAPI(`ds/api/sdx/v1/organizations/${org.name}/subsystems`, 'PUT').then(
+          ({ apiRes: { status } }: any) => {
+            expect(status).to.equal(200)
+            cy.get('@toys.v1').then((text: any) => {
+              const document = text.toString()
+              cy.setRequestBodyRaw(
+                contentType === 'application/json'
+                  ? JSON.stringify(parse(document))
+                  : document
+              )
+              cy.setHeader('Content-Type', contentType)
+              cy.callAPI(
+                `ds/api/sdx/v1/organizations/${org.name}/oas-services?subsystem=${subsystem}&environment=dev`,
+                'PUT'
+              ).then(({ apiRes: { status, body } }: any) => {
+                expect(status).to.equal(200)
+                expect(body.result).to.equal('created')
+                expect(body.refKey).to.be.a('string')
+              })
+            })
+          }
+        )
+      })
+    }
+
+    it('PUT /organizations/{org}/oas-services rejects unsupported media types', () => {
+      const { org } = workingData
+      cy.setRequestBodyRaw('<openapi/>')
+      cy.setHeader('Content-Type', 'application/xml')
+      cy.callAPI(
+        `ds/api/sdx/v1/organizations/${org.name}/oas-services?subsystem=unused&environment=dev`,
+        'PUT'
+      ).then(({ apiRes: { status, body } }: any) => {
+        expect(status).to.equal(415)
+        expect(body.code).to.equal('unsupported_media_type')
+      })
     })
 
     it('GET /organizations/{org}/oas-services/{id}', () => {

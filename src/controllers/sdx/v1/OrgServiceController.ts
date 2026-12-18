@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Delete,
   FormField,
@@ -55,7 +54,9 @@ export class GatewayServiceController extends Controller {
 
   /**
    * Creates or updates an OAS service for the specified organization.
-   * The OAS service is defined by an OpenAPI specification file uploaded as part of the request.
+   * Send the OpenAPI document directly as application/json, application/yaml, or
+   * application/octet-stream (JSON or YAML). The maximum upload size is 300 KiB.
+   * YAML and binary uploads must not be JSON-encoded as strings.
    *
    * This endpoint processes the specification, creates necessary configurations, and registers
    * the service within the SDX environment.
@@ -77,7 +78,6 @@ export class GatewayServiceController extends Controller {
     @Path() org: string,
     @Query() subsystem: string,
     @Query() environment: string,
-    @Body() body: any,
     @Request() request: ExpressRequest & { rawBody: Buffer },
     @Query() upstreamUrl?: string
   ): Promise<BatchResult> {
