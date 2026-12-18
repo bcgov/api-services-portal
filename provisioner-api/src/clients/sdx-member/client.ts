@@ -20,11 +20,18 @@ import type {
   SubsystemInput,
 } from './types.js';
 
+export type OasUploadContentType =
+  | 'application/json'
+  | 'application/yaml'
+  | 'application/octet-stream';
+
 type QueryValue = string | number | boolean | undefined;
 
 interface RequestOptions {
   query?: Record<string, QueryValue>;
   body?: unknown;
+  rawBody?: string;
+  contentType?: OasUploadContentType;
 }
 
 /**
@@ -214,15 +221,22 @@ export class SdxMemberApiClient {
 
   // --- Services -----------------------------------------------------------
 
-  /** `createOASService` — PUT /organizations/{org}/oas-services */
+  /** Upload a JSON object or raw JSON/YAML document (`upsertOASService`). */
   createOASService(
     org: string,
-    query: { subsystem: string },
-    body: unknown
+    query: { subsystem: string; environment: string; upstreamUrl?: string },
+    body: Record<string, unknown> | string,
+    contentType: OasUploadContentType = 'application/json'
   ): Promise<BatchResult> {
+    if (typeof body !== 'string' && contentType !== 'application/json') {
+      throw new TypeError(
+        'YAML and octet-stream uploads require a raw document string'
+      );
+    }
     return this.request('PUT', `organizations/${enc(org)}/oas-services`, {
       query,
-      body,
+      rawBody: typeof body === 'string' ? body : JSON.stringify(body),
+      contentType,
     });
   }
 
@@ -338,7 +352,10 @@ export class SdxMemberApiClient {
     const relative = path.replace(/^\/+/, '') + buildQuery(opts.query);
 
     const init: RequestInit = { method };
-    if (opts.body !== undefined) {
+    if (opts.rawBody !== undefined) {
+      init.body = opts.rawBody;
+      init.headers = { 'content-type': opts.contentType! };
+    } else if (opts.body !== undefined) {
       init.body = JSON.stringify(opts.body);
       init.headers = { 'content-type': 'application/json' };
     }
