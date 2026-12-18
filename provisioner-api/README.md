@@ -163,44 +163,80 @@ npm run spec:json   # writes openapi.json
 npm run lint:spec   # regenerates openapi.yaml and runs Spectral (fails on warn)
 ```
 
-## SDX R1 security configuration
+## P2P R1 security configuration
 
-An environment used for R1 must include all three of these fields:
+R1 environments require `sdx_token_exchange_client_id`, `sdx_trusted_issuers`,
+`client_runtime_override`, and exactly one token-exchange endpoint mode:
 
-- `sdx_token_exchange_client_id` identifies the OAuth client used by the
-  consumer edge for RFC 8693 exchange. It must not reuse `client_id` merely
-  because that field already exists; `client_id` belongs to provisioner/GWA
-  control-plane authentication.
-- `sdx_trusted_issuers` lists the token issuers accepted at the consumer and
-  provider edges.
-- `sdx_token_exchange_token_url` identifies the exchange endpoint. It is
-  required and never falls back to the control-plane `oauth_token_url`.
+- **Legacy:** `sdx_token_exchange_token_url` retains its existing single-endpoint
+  behavior. Existing single-issuer environments need no configuration change.
+- **Issuer mapping:** `sdx_token_exchange_endpoints` selects the endpoint using
+  the exact `iss` claim already verified by jwt-keycloak. For example:
 
-The available R1 preflight API validates these values and reports missing
-environment fields, invalid URLs, environment conflicts, and a requester
-provider identity that differs from the service catalog. The provider audience
-always comes from the catalog service subsystem's `clientId`. Managed R1 route
-configuration leaves the static exchange-scope fallback empty because the
-verified original token is the sole source of requested scopes. The consumer
-token's incoming audience is deliberately the exchange-client ID: APS-4979
-removes that audience during exchange and adds the authoritative provider
-audience. R1 activation remains blocked until APSTST confirms that CSS can
-issue the exchange-client audience.
+```json
+{
+  "sdx_token_exchange_client_id": "p2p-rg-pzgw",
+  "sdx_trusted_issuers": [
+    "https://dev.loginproxy.gov.bc.ca/auth/realms/standard",
+    "https://test.loginproxy.gov.bc.ca/auth/realms/standard"
+  ],
+  "sdx_token_exchange_endpoints": [
+    {
+      "issuer": "https://dev.loginproxy.gov.bc.ca/auth/realms/standard",
+      "token_endpoint": "https://dev.loginproxy.gov.bc.ca/auth/realms/standard/protocol/openid-connect/token"
+    },
+    {
+      "issuer": "https://test.loginproxy.gov.bc.ca/auth/realms/standard",
+      "token_endpoint": "https://test.loginproxy.gov.bc.ca/auth/realms/standard/protocol/openid-connect/token"
+    }
+  ]
+}
+```
 
-These settings are non-secret deployment configuration. APS platform
-operations may populate them only with an existing Common SSO realm and
-exchange client that already support the required audiences, JWKS, and scopes.
-The R1 solution must not require any CSS code, API, UI, deployment, client,
-realm, scope, or JWKS change. If the needed capability is unavailable in the
-existing CSS configuration, APS must revise the APS/SDX design instead of
-creating a CSS prerequisite. The exchange private key remains in the edge
-signing certificate mount; it does not belong in the environment JSON.
+Mapping mode rejects blank or malformed URLs, credentials/fragments, duplicate
+issuers, unmapped trusted issuers, extra untrusted issuers, and endpoints outside
+their corresponding issuer's origin/path. Issuer strings are preserved exactly;
+case and trailing slashes are significant during token matching. Mapping entries
+are sorted by issuer for stable generated configuration. HTTP is accepted for
+local test servers; deployed environments use HTTPS.
 
-The new settings remain optional while environments are populated. Existing
-R0 behavior is unchanged. This task leaves the preflight out of the active
-request evaluator and does not add the R1 token, ACL, or exchange upgrades to
-route defaults. The policy-enforcement change will invoke the preflight before
-generating gateway resources.
+Do not supply both endpoint modes. Neither mode falls back to the provisioner's
+control-plane `oauth_token_url`. The edge exchange client is also separate from
+the provisioner/GWA `client_id`. In mapping mode the plugin uses the selected
+endpoint for both the client-assertion audience and the HTTP request. Missing,
+malformed, or unmapped verified issuers fail before any exchange request.
+
+The provisioner validates mappings when loading the environments file and again
+in R1 preflight. R1 takes security settings from the environment and authoritative
+service catalog. Connection customization cannot remove required upgrades,
+replace the mapping, or enable provider-edge token exchange. Application scopes
+come from the environment's managed catalog and the verified subject token;
+the target privacy-zone scope comes from the provider subsystem.
+
+### Migration and rollback
+
+Deploy the compatible Kong plugin first, then this provisioner, then enable
+mappings. Restart the provisioner after changing the mounted environments file;
+it caches configuration for its lifetime. Existing routes must be previewed and
+reapplied through the normal connection workflow to receive mappings.
+
+An existing connection using an otherwise canonical legacy `tokenEndpoint`
+matching an approved mapping endpoint can be upgraded to the complete
+`tokenEndpoints` list. Its client ID and target privacy-zone scope must still
+match; missing or conflicting managed settings remain rejected. The upgrade
+retains an existing valid audience and refreshes catalog scopes. It never leaves
+the generated plugin in legacy mode when its environment uses mappings. Keep
+pre-migration connection snapshots for rollback.
+
+To roll back, restore the legacy environment configuration and connection
+snapshots, restart the provisioner, and reapply the routes while the compatible
+binaries are still deployed. Confirm no route uses `token_endpoints` before
+reverting the plugin. A mapped connection is not automatically downgraded.
+
+The internal terminology is P2P. Existing `sdx_` keys, `SDX.R1.00` policy ID,
+gateway-pattern IDs, headers, and error codes remain compatibility contracts.
+No Common SSO code, realm, client, scope, deployment, or JWKS change is required.
+The exchange private key remains in the edge certificate mount, never this JSON.
 
 ## Partner listener (APS-4927)
 

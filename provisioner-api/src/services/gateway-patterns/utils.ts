@@ -1,3 +1,4 @@
+import type { TokenExchangeEndpoint } from '../../config/token-exchange.js';
 import { UnprocessableEntityError } from '../../errors/api-errors.js';
 import type {
   ServiceCatalogEntry,
@@ -163,18 +164,24 @@ export function edgeTokenExchangePluginConfig(opts: {
   environment: string;
   clientId?: string;
   tokenEndpoint?: string;
+  tokenEndpoints?: TokenExchangeEndpoint[];
   scopes?: string[];
   audience?: string;
   targetPrivacyZoneScope?: string;
 }): Record<string, unknown> {
+  if (opts.tokenEndpoint !== undefined && opts.tokenEndpoints !== undefined) {
+    throw new UnprocessableEntityError(
+      'P2P token exchange requires exactly one endpoint mode'
+    );
+  }
   return {
     client_id: opts.clientId,
-    token_endpoint: opts.tokenEndpoint,
+    ...(opts.tokenEndpoints !== undefined
+      ? { token_endpoints: opts.tokenEndpoints }
+      : { token_endpoint: opts.tokenEndpoint }),
     scopes: opts.scopes,
     scope_source: 'verified_subject_token',
-    ...(opts.audience
-      ? { audience: opts.audience }
-      : {}),
+    ...(opts.audience ? { audience: opts.audience } : {}),
     target_privacy_zone_scope: opts.targetPrivacyZoneScope,
     keyset_name: edgeKeySetName(opts.runtimeGroupName, opts.environment),
     private_key_location: '/etc/secrets/sdx-edge-signing-cert/tls.key',

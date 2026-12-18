@@ -64,7 +64,8 @@ namespace SDX {
                                 acl?: {},
                                 tokenExchange?: {
                                     clientId: String,
-                                    tokenEndpoint: String,
+                                    tokenEndpoint?: String,
+                                    tokenEndpoints?: Set<{issuer: String, token_endpoint: String}>,
                                     audience?: String,
                                     scopes: Set<String>,
                                     targetPrivacyZoneScope: String
@@ -102,7 +103,8 @@ namespace SDX {
                                 acl?: {},
                                 tokenExchange?: {
                                     clientId: String,
-                                    tokenEndpoint: String,
+                                    tokenEndpoint?: String,
+                                    tokenEndpoints?: Set<{issuer: String, token_endpoint: String}>,
                                     audience?: String,
                                     scopes: Set<String>
                                 }
@@ -125,6 +127,7 @@ namespace SDX {
                         client_runtime_override?: String,
                         sdx_token_exchange_client_id?: String,
                         sdx_token_exchange_token_url?: String,
+                        sdx_token_exchange_endpoints?: Set<{issuer: String, token_endpoint: String}>,
                         sdx_trusted_issuers?: Set<String>
                     }
                 }

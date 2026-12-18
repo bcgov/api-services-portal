@@ -1,3 +1,4 @@
+import { edgeTokenExchangePluginConfig } from '../../gateway-patterns/utils.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -855,4 +856,170 @@ test('R1 defaults share the environment runtime and reject either side overridin
       }),
     /client_runtime_override/
   );
+});
+
+const mappedIssuers = [
+  'https://dev.loginproxy.gov.bc.ca/auth/realms/standard',
+  'https://test.loginproxy.gov.bc.ca/auth/realms/standard',
+];
+const mappedEndpoints = mappedIssuers.map((issuer) => ({
+  issuer,
+  token_endpoint: `${issuer}/protocol/openid-connect/token`,
+}));
+const mappedEnvironment: EnvironmentConfig = {
+  ...environment,
+  sdx_token_exchange_token_url: undefined,
+  sdx_token_exchange_endpoints: mappedEndpoints,
+  sdx_trusted_issuers: mappedIssuers,
+};
+const mappedInput = {
+  environment: 'dev',
+  environmentConfig: mappedEnvironment,
+  service,
+  requesterDetails,
+  managedApplicationScopes,
+};
+function emptyMappingResources() {
+  return {
+    clientResources: {
+      gatewayPatterns: {
+        'sdx-p2p-consumer.r1': { upgrades: {} },
+        'sdx-p2p-consumer-access.r1': {},
+      },
+    },
+    serviceResources: {
+      gatewayPatterns: { 'sdx-p2p-provider.r1': { upgrades: {} } },
+    },
+  };
+}
+
+test('carries exact mappings through authoritative R1 settings into Kong config', () => {
+  const security = buildR1SecurityConfig(mappedInput);
+  assert.deepEqual(security.consumer.token.allowedIss, mappedIssuers);
+  assert.deepEqual(
+    security.consumer.tokenExchange.tokenEndpoints,
+    mappedEndpoints
+  );
+  assert.equal(security.consumer.tokenExchange.tokenEndpoint, undefined);
+  const plugin = edgeTokenExchangePluginConfig({
+    runtimeGroupName: 'pzgw',
+    environment: 'dev',
+    ...security.consumer.tokenExchange,
+  });
+  assert.deepEqual(plugin.token_endpoints, mappedEndpoints);
+  assert.equal('token_endpoint' in plugin, false);
+});
+
+test('upgrades approved legacy snapshots to mappings while rejecting removed or altered security settings', () => {
+  const resources = enforceR1SecurityConfig({
+    ...mappedInput,
+    ...emptyMappingResources(),
+    environmentConfig: {
+      ...mappedEnvironment,
+      sdx_token_exchange_endpoints: undefined,
+      sdx_token_exchange_token_url: mappedEndpoints[0].token_endpoint,
+    },
+  });
+  const input = { ...mappedInput, ...resources };
+  const result = enforceR1SecurityConfig(input, {
+    requireManagedUpgrades: true,
+  });
+  const upgraded =
+    result.clientResources.gatewayPatterns['sdx-p2p-consumer.r1'].upgrades
+      .tokenExchange;
+  assert.deepEqual(upgraded.tokenEndpoints, mappedEndpoints);
+  assert.equal('tokenEndpoint' in upgraded, false);
+  assert.equal(
+    resources.clientResources.gatewayPatterns['sdx-p2p-consumer.r1'].upgrades
+      .tokenExchange.tokenEndpoint,
+    mappedEndpoints[0].token_endpoint
+  );
+  assert.deepEqual(
+    enforceR1SecurityConfig(
+      { ...mappedInput, ...result },
+      { requireManagedUpgrades: true }
+    ),
+    result
+  );
+  for (const change of [
+    (upgrade: Record<string, any>) => {
+      delete upgrade.tokenExchange;
+    },
+    (upgrade: Record<string, any>) => {
+      delete upgrade.tokenExchange.tokenEndpoint;
+    },
+    (upgrade: Record<string, any>) => {
+      upgrade.tokenExchange.tokenEndpoint = 'https://attacker.example/token';
+    },
+    (upgrade: Record<string, any>) => {
+      upgrade.tokenExchange.clientId = 'attacker';
+    },
+    (upgrade: Record<string, any>) => {
+      upgrade.tokenExchange.tokenEndpoints = mappedEndpoints;
+    },
+    (upgrade: Record<string, any>) => {
+      delete upgrade.tokenExchange.tokenEndpoint;
+      upgrade.tokenExchange.tokenEndpoints = [mappedEndpoints[0]];
+    },
+  ]) {
+    const invalid = structuredClone(input);
+    change(
+      invalid.clientResources.gatewayPatterns['sdx-p2p-consumer.r1'].upgrades
+    );
+    assert.throws(
+      () => enforceR1SecurityConfig(invalid, { requireManagedUpgrades: true }),
+      /required|conflicts/
+    );
+  }
+});
+
+test('Cedar accepts mapped connections and rejects endpoint downgrades or substituted mappings', () => {
+  const resources = enforceR1SecurityConfig({
+    ...mappedInput,
+    ...emptyMappingResources(),
+  });
+  const context = {
+    clientId: 'consumer-subsystem',
+    serviceId: service.name,
+    environment: 'dev',
+    isApproved: true,
+    policyVersion: 'SDX.R1.00',
+    requesterDetails,
+    ...resources,
+    combinedScopes: requesterDetails.scopes,
+    action: 'preview',
+    globals: {
+      managedApplicationScopes: normalizedManagedApplicationScopes,
+      environment: {
+        ...mappedEnvironment,
+        gwa_api_url: 'https://gwa.example',
+        operator_edge_url: 'https://operator.example',
+        ca_token_url: 'https://ca.example',
+        public_url: 'https://p2p.example',
+      },
+    },
+  };
+  delete context.globals.environment.sdx_token_exchange_token_url;
+  const policy = new PolicyService();
+  const result = policy.validateConnectionRequest('SDX.R1.00', context);
+  assert.equal(result.allowed, true, JSON.stringify(result));
+  for (const replacement of [
+    { tokenEndpoint: mappedEndpoints[0].token_endpoint },
+    { tokenEndpoints: [mappedEndpoints[0]] },
+    {
+      tokenEndpoints: mappedEndpoints,
+      tokenEndpoint: mappedEndpoints[0].token_endpoint,
+    },
+  ]) {
+    const invalid = structuredClone(context);
+    const exchange =
+      invalid.clientResources.gatewayPatterns['sdx-p2p-consumer.r1'].upgrades
+        .tokenExchange;
+    delete exchange.tokenEndpoints;
+    Object.assign(exchange, replacement);
+    assert.equal(
+      policy.validateConnectionRequest('SDX.R1.00', invalid).allowed,
+      false
+    );
+  }
 });
