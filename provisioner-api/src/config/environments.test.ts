@@ -114,3 +114,29 @@ describe('SDX R1 environment settings', () => {
     assert.throws(() => loadEnvironments(), /array of strings/);
   });
 });
+
+describe('P2P issuer mappings', () => {
+  it('loads exact mappings and rejects dual-mode configuration at startup', () => {
+    const { sdx_token_exchange_token_url, ...entry } = validConfig.dev;
+    const endpoints = [
+      {
+        issuer: entry.sdx_trusted_issuers[0],
+        token_endpoint: sdx_token_exchange_token_url,
+      },
+    ];
+    writeConfig({ dev: { ...entry, sdx_token_exchange_endpoints: endpoints } });
+    assert.deepEqual(
+      loadEnvironments().dev.sdx_token_exchange_endpoints,
+      endpoints
+    );
+    assert.equal(
+      loadEnvironments().dev.sdx_token_exchange_token_url,
+      undefined
+    );
+    writeConfig({
+      dev: { ...validConfig.dev, sdx_token_exchange_endpoints: endpoints },
+    });
+    assert.throws(() => loadEnvironments(), /mutually exclusive/);
+    writeConfig(validConfig);
+  });
+});

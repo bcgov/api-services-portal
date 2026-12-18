@@ -92,3 +92,18 @@ unless {
     context.clientResources.gatewayPatterns["sdx-p2p-consumer.r1"].clientRuntimeOverride == context.globals.environment.client_runtime_override &&
     context.serviceResources.gatewayPatterns["sdx-p2p-provider.r1"].clientRuntimeOverride == context.globals.environment.client_runtime_override
 };
+
+
+forbid ( // P2P mapping mode cannot be downgraded or customized by a connection
+    principal,
+    action == SDX::Action::"SubmitConnectionRequest",
+    resource is SDX::ConnectionRequest
+)
+when {
+    context.globals.environment has sdx_token_exchange_endpoints
+}
+unless {
+    context.clientResources.gatewayPatterns["sdx-p2p-consumer.r1"].upgrades.tokenExchange has tokenEndpoints &&
+    !(context.clientResources.gatewayPatterns["sdx-p2p-consumer.r1"].upgrades.tokenExchange has tokenEndpoint) &&
+    context.clientResources.gatewayPatterns["sdx-p2p-consumer.r1"].upgrades.tokenExchange.tokenEndpoints == context.globals.environment.sdx_token_exchange_endpoints
+};

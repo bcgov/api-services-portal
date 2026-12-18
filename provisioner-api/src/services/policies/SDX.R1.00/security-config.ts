@@ -1,4 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
+import {
+  validateTokenExchangeEndpoints,
+  type TokenExchangeEndpoint,
+} from '../../../config/token-exchange.js';
 import type {
   ResourceScopeEntry,
   ServiceCatalogEntry,
@@ -28,7 +32,8 @@ export interface R1SecurityConfig {
     acl: Record<string, never>;
     tokenExchange: {
       clientId: string;
-      tokenEndpoint: string;
+      tokenEndpoint?: string;
+      tokenEndpoints?: TokenExchangeEndpoint[];
       scopes: string[];
       targetPrivacyZoneScope: string;
     };
@@ -76,6 +81,12 @@ export function buildR1SecurityConfig({
   const tokenEndpointValue = nonBlank(
     environmentConfig.sdx_token_exchange_token_url
   );
+  const tokenEndpoints = validateTokenExchangeEndpoints(
+    environmentConfig.sdx_token_exchange_endpoints,
+    environmentConfig.sdx_trusted_issuers,
+    environmentConfig.sdx_token_exchange_token_url,
+    environmentName
+  );
   const configuredIssuers = environmentConfig.sdx_trusted_issuers;
   if (
     Array.isArray(configuredIssuers) &&
@@ -93,7 +104,8 @@ export function buildR1SecurityConfig({
   const missing: string[] = [];
   if (!runtimeOverride) missing.push('client_runtime_override');
   if (!exchangeClientId) missing.push('sdx_token_exchange_client_id');
-  if (!tokenEndpointValue) missing.push('sdx_token_exchange_token_url');
+  if (!tokenEndpointValue && !tokenEndpoints)
+    missing.push('sdx_token_exchange_token_url');
   if (!Array.isArray(configuredIssuers) || configuredIssuers.length === 0) {
     missing.push('sdx_trusted_issuers');
   }
@@ -118,30 +130,30 @@ export function buildR1SecurityConfig({
     environmentName,
     managedApplicationScopes
   );
-  const tokenEndpointUrl = parseHttpUrl(
-    environmentName,
-    'sdx_token_exchange_token_url',
-    r1Environment.sdx_token_exchange_token_url
-  );
-
-  if (
-    !trustedIssuerUrls.some((issuer) =>
-      isEndpointForIssuer(tokenEndpointUrl, issuer)
-    )
-  ) {
-    throw withDetails(
-      new InternalError(
-        `SDX.R1.00 security configuration for environment '${environmentName}' is contradictory: token endpoint is outside sdx_trusted_issuers`
-      ),
-      {
-        environment: environmentName,
-        field: 'sdx_token_exchange_token_url',
-      }
+  let tokenEndpoint: string | undefined;
+  if (!tokenEndpoints) {
+    const tokenEndpointUrl = parseHttpUrl(
+      environmentName,
+      'sdx_token_exchange_token_url',
+      r1Environment.sdx_token_exchange_token_url!
     );
+    if (
+      !trustedIssuerUrls.some((issuer) =>
+        isEndpointForIssuer(tokenEndpointUrl, issuer)
+      )
+    ) {
+      throw withDetails(
+        new InternalError(
+          `SDX.R1.00 security configuration for environment '${environmentName}' is contradictory: token endpoint is outside sdx_trusted_issuers`
+        ),
+        { environment: environmentName, field: 'sdx_token_exchange_token_url' }
+      );
+    }
+    tokenEndpoint = canonicalUrl(tokenEndpointUrl);
   }
-
-  const trustedIssuers = trustedIssuerUrls.map(canonicalUrl);
-  const tokenEndpoint = canonicalUrl(tokenEndpointUrl);
+  const trustedIssuers = tokenEndpoints
+    ? [...r1Environment.sdx_trusted_issuers]
+    : trustedIssuerUrls.map(canonicalUrl);
 
   if (service.environment !== environmentName) {
     throw requestError(
@@ -219,7 +231,7 @@ export function buildR1SecurityConfig({
       acl: {},
       tokenExchange: {
         clientId: normalizedExchangeClientId,
-        tokenEndpoint,
+        ...(tokenEndpoints ? { tokenEndpoints } : { tokenEndpoint }),
         scopes: normalizedManagedApplicationScopes,
         targetPrivacyZoneScope: providerPrivacyZoneScope,
       },
@@ -398,7 +410,20 @@ function setManagedTokenExchange(
   delete managed.scopes;
   const canonicalManaged = { ...canonical };
   delete canonicalManaged.scopes;
-  if (!isDeepStrictEqual(managed, canonicalManaged)) {
+  // Upgrade only an otherwise identical legacy snapshot pointing to an approved
+  // endpoint. The result always contains the full authoritative mapping, so this
+  // compatibility path cannot restore legacy mode or accept a caller's mapping.
+  const legacyMatches =
+    Array.isArray(canonicalManaged.tokenEndpoints) &&
+    (canonicalManaged.tokenEndpoints as TokenExchangeEndpoint[]).some(
+      (entry) => {
+        const legacy = { ...canonicalManaged };
+        delete legacy.tokenEndpoints;
+        legacy.tokenEndpoint = canonicalUrl(new URL(entry.token_endpoint));
+        return isDeepStrictEqual(managed, legacy);
+      }
+    );
+  if (!isDeepStrictEqual(managed, canonicalManaged) && !legacyMatches) {
     throw managedSettingError(
       environment,
       path,

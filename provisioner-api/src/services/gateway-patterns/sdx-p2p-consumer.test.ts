@@ -134,6 +134,11 @@ test('emits bearer-only JWT and verified-token scope-transfer settings', () => {
     'urn:ca:bc:gov:provider'
   );
   assert.equal(tokenExchangePlugin.config.audience, 'TEST.PROVIDER');
+  assert.equal(
+    tokenExchangePlugin.config.token_endpoint,
+    'https://issuer.example/token'
+  );
+  assert.equal('token_endpoints' in tokenExchangePlugin.config, false);
 });
 
 test('omits the deprecated audience from new token-exchange configurations', () => {
@@ -246,4 +251,56 @@ test('allows a legacy counter-sign connection to be deleted without organization
   );
 
   assert.equal(data.clientRuntimeGroup.name, 'client-runtime');
+});
+
+test('renders issuer mappings on consumer exchange routes without a legacy endpoint', () => {
+  const endpoints = ['dev', 'test'].map((name) => ({
+    issuer: `https://${name}.example/realm`,
+    token_endpoint: `https://${name}.example/realm/token`,
+  }));
+  const resources = evaluateConsumerPattern({
+    token: {
+      allowedAud: 'p2p-client',
+      allowedIss: endpoints.map((entry) => entry.issuer),
+    },
+    tokenExchange: {
+      clientId: 'p2p-client',
+      tokenEndpoints: endpoints,
+      scopes: ['records.read'],
+      targetPrivacyZoneScope: 'urn:ca:bc:gov:provider',
+    },
+  });
+  const exchange = resources[0].plugins.find(
+    (plugin: { name: string }) => plugin.name === 'token-exchange'
+  );
+  const jwt = resources[0].plugins.find(
+    (plugin: { name: string }) => plugin.name === 'jwt-keycloak'
+  );
+  assert.deepEqual(exchange.config.token_endpoints, endpoints);
+  assert.equal('token_endpoint' in exchange.config, false);
+  assert.deepEqual(
+    jwt.config.allowed_iss,
+    endpoints.map((entry) => entry.issuer)
+  );
+});
+
+test('rejects ambiguous endpoint modes before generating a Kong plugin', () => {
+  assert.throws(
+    () =>
+      evaluateConsumerPattern({
+        tokenExchange: {
+          clientId: 'p2p-client',
+          tokenEndpoint: 'https://dev.example/token',
+          tokenEndpoints: [
+            {
+              issuer: 'https://dev.example',
+              token_endpoint: 'https://dev.example/token',
+            },
+          ],
+          scopes: [],
+          targetPrivacyZoneScope: 'urn:ca:bc:gov:provider',
+        },
+      }),
+    /exactly one endpoint mode/
+  );
 });
