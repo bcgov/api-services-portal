@@ -63,6 +63,7 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
   });
 
   afterEach(() => {
+    delete process.env.SDX_RUNTIME_HOST_DOMAINS;
     delete process.env.SDX_RESERVED_DOMAINS;
     delete process.env.PROVISIONER_URL;
   });
@@ -86,6 +87,47 @@ describe('RuntimeGroupService consumerEndpoint synchronization', () => {
         sdxEndpoint: 'https://myrg.dev.servers.sdx',
         consumerEndpoint: 'http://internal.myrg.dev.servers.sdx',
       })
+    );
+  });
+
+  it('uses an environment domain for new hosts and default endpoints', async () => {
+    process.env.SDX_RUNTIME_HOST_DOMAINS = JSON.stringify({
+      bct: 'apsdev.servers.sdx',
+    });
+    await createService().upsertRuntimeGroup(context, {
+      name: 'pzgw',
+      environment: 'bct',
+    });
+    expect(syncRecordsThrowErrors).toHaveBeenCalledWith(
+      context,
+      'RuntimeGroup',
+      undefined,
+      expect.objectContaining({
+        host: 'pzgw.bct.apsdev.servers.sdx',
+        sdxEndpoint: 'https://pzgw.bct.apsdev.servers.sdx',
+        consumerEndpoint: 'http://internal.pzgw.bct.apsdev.servers.sdx',
+      })
+    );
+  });
+
+  it('preserves an existing host when deployment configuration changes', async () => {
+    process.env.SDX_RUNTIME_HOST_DOMAINS = JSON.stringify({
+      dev: 'apsdev.servers.sdx',
+    });
+    await createService().upsertRuntimeGroup(
+      context,
+      {
+        name: 'myrg',
+        environment: 'dev',
+        consumerEndpoint: existing.consumerEndpoint,
+      },
+      existing
+    );
+    expect(syncRecordsThrowErrors).toHaveBeenCalledWith(
+      context,
+      'RuntimeGroup',
+      undefined,
+      expect.objectContaining({ host: existing.host })
     );
   });
 

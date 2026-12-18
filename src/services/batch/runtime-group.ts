@@ -20,6 +20,7 @@ import { NamespaceService } from '../org-groups';
 import { RuntimeGroupNamespace } from '../org-groups/types';
 import { getGwaProductEnvironment } from '../workflow/get-namespaces';
 import { ConflictError } from '../conflict-error';
+import { getSdxRuntimeHost } from '../workflow/sdx-environments';
 
 const logger = Logger('batch.runtime-group');
 
@@ -79,17 +80,15 @@ class RuntimeGroupService {
   ): Promise<BatchResult> => {
     const input = { ...body };
 
-    // host should be based on a standard format for edge servers
-    input['host'] = `${input['name']}.${input['environment']}.servers.sdx`;
+    // Configuration affects new registrations only; existing hosts require an
+    // explicit migration and must not change during an unrelated update.
+    input['host'] =
+      existing?.host || getSdxRuntimeHost(input.name, input.environment);
     if (!input.sdxEndpoint) {
-      input[
-        'sdxEndpoint'
-      ] = `https://${input['name']}.${input['environment']}.servers.sdx`;
+      input.sdxEndpoint = `https://${input['host']}`;
     }
     if (!input.consumerEndpoint) {
-      input[
-        'consumerEndpoint'
-      ] = `http://internal.${input['name']}.${input['environment']}.servers.sdx`;
+      input.consumerEndpoint = `http://internal.${input['host']}`;
     }
 
     if (

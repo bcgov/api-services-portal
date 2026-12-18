@@ -329,3 +329,21 @@ select 'drop table "' || tablename || '" cascade;' from pg_tables where schemana
 ```
 
 In the mean time, it is possible to drop the tables and re-run the `init-aps-portal-keystonejs-batch-job`.
+
+### P2P runtime host domains
+
+`SDX_RUNTIME_HOST_DOMAINS` is an optional JSON object mapping a logical P2P
+environment to the DNS domain used when registering a new runtime group. For
+co-located development BCT/BC instances, configure Portal and Portal Batch with:
+
+```text
+SDX_RUNTIME_HOST_DOMAINS={"bct":"apsdev.servers.sdx","bc":"apsdev.servers.sdx"}
+```
+
+A new `pzgw` group in `bct` then has host `pzgw.bct.apsdev.servers.sdx`. Unmapped
+environments keep `<group>.<environment>.servers.sdx`, including production.
+Explicit consumer/SDX endpoints still take precedence over generated defaults.
+Existing registered hosts are retained on updates; this setting does not migrate
+data. Provisioner certificate requests use the registered runtime host as their
+SAN suffix so routing, identity and certificates agree. Invalid domain mappings
+fail Portal startup. See APS-5235 for the separate infrastructure and cutover work.

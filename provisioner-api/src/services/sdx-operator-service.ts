@@ -64,9 +64,12 @@ export class SdxOperatorService {
 
     const member = organization.member;
 
-    const san = `${member.memberClass}-${
-      member.memberId
-    }.${rg.name}.${environment}.servers.sdx`.toLocaleLowerCase();
+    if (!rg.host) {
+      throw new BadRequestError(
+        `Runtime Group ${runtimeGroup} has no registered host`
+      );
+    }
+    const san = `${member.memberClass}-${member.memberId}.${rg.host}`.toLowerCase();
 
     const body: CsrRequest = {
       country: 'CA',
