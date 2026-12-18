@@ -36,6 +36,17 @@ export function validateTokenExchangeEndpoints(
         'issuer and endpoint URLs must be nonblank strings without whitespace'
       );
     }
+    const authority = value.match(/^https?:\/\/([^/?#]+)/)?.[1];
+    if (
+      !authority ||
+      authority.includes('@') ||
+      value.includes('#') ||
+      (issuer && value.includes('?'))
+    ) {
+      return invalid(
+        'issuer and endpoint URLs must have an authority and no credentials or fragments'
+      );
+    }
     try {
       const url = new URL(value);
       if (
