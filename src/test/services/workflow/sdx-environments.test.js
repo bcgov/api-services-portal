@@ -15,7 +15,11 @@ describe('sdx-environments', () => {
 
   describe('parseSdxEnvironments', () => {
     it('splits a comma-separated list and trims whitespace', () => {
-      expect(parseSdxEnvironments('stg, bct ,bc')).toEqual(['stg', 'bct', 'bc']);
+      expect(parseSdxEnvironments('stg, bct ,bc')).toEqual([
+        'stg',
+        'bct',
+        'bc',
+      ]);
     });
 
     it('accepts a single environment', () => {
@@ -91,5 +95,43 @@ describe('sdx-environments', () => {
     it('matches labels exactly (case-sensitive)', () => {
       expect(() => assertSdxEnvironment('DEV')).toThrow('Validation Failed');
     });
+  });
+});
+
+describe('runtime host domains', () => {
+  const {
+    getSdxRuntimeHost,
+    getSdxRuntimeHostDomains,
+  } = require('../../../services/workflow/sdx-environments');
+  afterEach(() => {
+    delete process.env.SDX_RUNTIME_HOST_DOMAINS;
+  });
+  it('preserves production and legacy hosts by default', () => {
+    for (const environment of ['apsdev', 'stg', 'bct', 'bc']) {
+      expect(getSdxRuntimeHost('pzgw', environment)).toBe(
+        `pzgw.${environment}.servers.sdx`
+      );
+    }
+  });
+  it('overrides only the configured environment', () => {
+    process.env.SDX_RUNTIME_HOST_DOMAINS = '{"bct":"apsdev.servers.sdx"}';
+    expect(getSdxRuntimeHost('pzgw', 'bct')).toBe(
+      'pzgw.bct.apsdev.servers.sdx'
+    );
+    expect(getSdxRuntimeHost('pzgw', 'bc')).toBe('pzgw.bc.servers.sdx');
+  });
+  it.each([
+    'null',
+    '[]',
+    'bad json',
+    '{"bct":123}',
+    '{"bct":"https://example.com"}',
+    '{"bad.env":"servers.sdx"}',
+    '{"bc":"bad-.sdx"}',
+  ])('rejects invalid configuration %s', (value) => {
+    process.env.SDX_RUNTIME_HOST_DOMAINS = value;
+    expect(() => getSdxRuntimeHostDomains()).toThrow(
+      'SDX_RUNTIME_HOST_DOMAINS'
+    );
   });
 });

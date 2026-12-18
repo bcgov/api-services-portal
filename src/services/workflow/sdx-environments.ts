@@ -61,6 +61,7 @@ export function getSdxEnvironments(): string[] {
  */
 export function validateSdxEnvironmentsConfig(): void {
   getSdxEnvironments();
+  getSdxRuntimeHostDomains();
 }
 
 /**
@@ -83,4 +84,43 @@ export function assertSdxEnvironment(environment: string): void {
     },
     'Validation Failed'
   );
+}
+
+/** Optional per-environment DNS domains for instances sharing a cluster. */
+export function getSdxRuntimeHostDomains(): Record<string, string> {
+  const raw = process.env.SDX_RUNTIME_HOST_DOMAINS;
+  if (!raw) return {};
+  let domains: unknown;
+  try {
+    domains = JSON.parse(raw);
+  } catch {
+    throw new Error('SDX_RUNTIME_HOST_DOMAINS must be a JSON object');
+  }
+  const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+  if (
+    !domains ||
+    typeof domains !== 'object' ||
+    Array.isArray(domains) ||
+    Object.entries(domains).some(
+      ([environment, domain]) =>
+        !ENVIRONMENT_LABEL_PATTERN.test(environment) ||
+        typeof domain !== 'string' ||
+        domain.length > 200 ||
+        !domainPattern.test(domain) ||
+        domain.split('.').some((label) => label.length > 63)
+    )
+  ) {
+    throw new Error(
+      'SDX_RUNTIME_HOST_DOMAINS must map environment labels to DNS domains'
+    );
+  }
+  return domains as Record<string, string>;
+}
+
+export function getSdxRuntimeHost(name: string, environment: string): string {
+  const domains = getSdxRuntimeHostDomains();
+  const domain = Object.prototype.hasOwnProperty.call(domains, environment)
+    ? domains[environment]
+    : 'servers.sdx';
+  return `${name}.${environment}.${domain}`;
 }
