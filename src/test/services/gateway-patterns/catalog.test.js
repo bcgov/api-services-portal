@@ -27,6 +27,8 @@ describe('SDX service catalog', () => {
           privacyZone: 'urn:ca:bc:gov:nrs:ctz:pz:sit',
           integrations: [],
           organization: {
+            name: 'ministry-of-widgets',
+            title: 'Ministry of Widgets',
             tags: '["member_class:MIN","member_id:WIDG"]',
           },
         },
@@ -38,6 +40,12 @@ describe('SDX service catalog', () => {
     expect(catalog).toHaveLength(1);
     expect(catalog[0].subsystem.privacyZone).toBe(
       'urn:ca:bc:gov:nrs:ctz:pz:sit'
+    );
+    expect(catalog[0].subsystem.organization).toEqual(
+      expect.objectContaining({
+        name: 'ministry-of-widgets',
+        title: 'Ministry of Widgets',
+      })
     );
   });
 

@@ -16,10 +16,13 @@
     >
       <tr>
         <td class="wrapper-cell" align="center">
+          <!--[if mso]>
+          <table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0"><tr><td>
+          <![endif]-->
           <table
             class="container"
             role="presentation"
-            width="600"
+            width="100%"
             cellpadding="0"
             cellspacing="0"
           >
@@ -37,10 +40,10 @@
                 <p class="greeting">Hi {{name}},</p>
                 <p class="message">{{message}}</p>
                 {{#if isOnboardingInvite}}
-                <p class="section-title">What happens next</p>
+                <h2 class="section-title">What happens next</h2>
                 <p class="message">A P2P operator will contact you to arrange an onboarding kickoff meeting and guide you through the setup. You do not need to take any action at this time.</p>
                 <p class="message">You may also receive emails from the Service Desk about your onboarding support ticket. If you have not used the Service Desk before, you may be asked to set up an account to follow the ticket.</p>
-                <p class="section-title">Your request</p>
+                <h2 class="section-title">Your request</h2>
                 <table class="details" width="100%" cellpadding="0" cellspacing="0">
                   <tr>
                     <th scope="row" align="left" class="label">Project name</th>
@@ -51,35 +54,47 @@
                     <td class="value mono">{{cssRequestId}}</td>
                   </tr>
                 </table>
+                <h2 class="section-title flush">Want to check your submission details and view updates?</h2>
+                <p class="message">View your submissions in the SDX Catalogue.</p>
                 {{/if}}
                 {{#if isOperationsNotice}}
-                <p class="section-title">Next steps</p>
+                <h2 class="section-title">Next steps</h2>
                 <ol class="message">
                   <li>Create a JSM onboarding ticket on behalf of the requestor.</li>
                   <li>Contact the requestor to arrange an onboarding kickoff meeting.</li>
                   <li>Follow the P2P client onboarding playbook to guide setup and track progress.</li>
                 </ol>
                 {{/if}}
+                {{#if isOnboardingComplete}}
+                <h2 class="section-title">In this email:</h2>
+                <ul class="message">
+                  <li>Access the SDX Catalogue for details and updates</li>
+                  <li>View your connection request(s)</li>
+                  <li>See what happens next in this connection request</li>
+                </ul>
+                {{/if}}
                 {{#if onboardingTicketUrl}}
                 <table class="button-table" role="presentation" cellpadding="0" cellspacing="0">
                   <tr>
                     <td class="button-cell" bgcolor="#013366">
-                      <a class="button" href="{{onboardingTicketUrl}}">Create onboarding ticket in JSM</a>
+                      <a class="button" href="{{onboardingTicketUrl}}">Create onboarding ticket</a>
                     </td>
                   </tr>
                 </table>
                 {{/if}}
+                {{#if showEarlyLink}}
+                <table class="button-table" role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td class="button-cell" bgcolor="#013366">
+                      <a class="button" href="{{connectionsUrl}}">View request</a>
+                    </td>
+                  </tr>
+                </table>
+                <p class="message">Note: You will be asked to sign in with B.C. government IDIR</p>
+                {{/if}}
                 {{#if isOperationsNotice}}
-                <p class="section-title">Request details</p>
+                <h2 class="section-title">Requester details</h2>
                 <table class="details" width="100%" cellpadding="0" cellspacing="0">
-                  <tr>
-                    <th scope="row" align="left" class="label">Project name</th>
-                    <td class="value">{{projectName}}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" align="left" class="label">CSS request ID</th>
-                    <td class="value">{{cssRequestId}}</td>
-                  </tr>
                   <tr>
                     <th scope="row" align="left" class="label">Requested by</th>
                     <td class="value">{{requesterName}}</td>
@@ -88,109 +103,165 @@
                     <th scope="row" align="left" class="label">Email</th>
                     <td class="value">{{requesterEmail}}</td>
                   </tr>
-                {{/if}}
-                {{#if consumerOrganization}}
                   <tr>
-                    <th scope="row" align="left" class="label">Consumer organization</th>
-                    <td class="value">{{consumerOrganization}}</td>
+                    <th scope="row" align="left" class="label">Project name</th>
+                    <td class="value">{{projectName}}</td>
                   </tr>
-                {{/if}}
-                {{#if isOperationsNotice}}
+                  <tr>
+                    <th scope="row" align="left" class="label">CSS request ID</th>
+                    <td class="value mono">{{cssRequestId}}</td>
+                  </tr>
                 </table>
-                <p class="section-title">Requested SDX services</p>
+                <h2 class="section-title">Requested P2P services</h2>
+                <table class="details" width="100%" cellpadding="0" cellspacing="0">
+                  {{#each serviceRows}}
+                  <tr class="group-start">
+                    <th scope="row" align="left" class="label">Provider organization</th>
+                    <td class="value">{{providerOrganization}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Service</th>
+                    <td class="value">{{serviceTitle}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Version</th>
+                    <td class="value">{{version}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Production or non-production</th>
+                    <td class="value">{{availability}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Requested scopes</th>
+                    <td class="value">{{scopes}}</td>
+                  </tr>
+                  {{/each}}
+                </table>
+                {{/if}}
+                {{#if isOnboardingComplete}}
+                <h2 class="section-title">{{connectionTableTitle}}</h2>
+                <table class="details spaced" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <th scope="col" align="left" class="column-label">Organization / Ministry</th>
+                    <th scope="col" align="left" class="column-label">Service / Integration</th>
+                  </tr>
+                  {{#each serviceRows}}
+                  <tr>
+                    <td class="value">{{providerOrganization}}</td>
+                    <td class="value">{{serviceTitle}}</td>
+                  </tr>
+                  {{/each}}
+                </table>
+                <h2 class="section-title">What happens next</h2>
+                <p class="message">The provider access manager will be in touch to discuss your request. Depending on the service or application, conversations may include:</p>
+                <ul class="message">
+                  <li>Additional onboarding: Whether extra onboarding is required with the provider (the provider access manager will guide you).</li>
+                  <li>Connection adjustments: Any changes needed for your integration access, such as rate limiting.</li>
+                  <li>Data and completion notifications: How completion updates are returned and used (for example, provider notifications surfaced in log files such as through Single Digital Gateway, and alignment between provider and consumer on what and how data is used).</li>
+                </ul>
+                {{/if}}
+                {{#if isManagerReview}}
+                <h2 class="section-title">Connection request</h2>
                 <table class="details" width="100%" cellpadding="0" cellspacing="0">
                   <tr>
-                    <th scope="row" align="left" class="label">Requested Services</th>
-                    <td class="value">{{requestedServices}}</td>
-                  </tr>
-                </table>
-                {{/if}}
-                {{#if connectionsUrl}}
-                <table
-                  class="button-table"
-                  role="presentation"
-                  cellpadding="0"
-                  cellspacing="0"
-                >
-                  <tr>
-                    <td class="button-cell" bgcolor="#013366">
-                      <a class="button" href="{{connectionsUrl}}"
-                        >View request</a
-                      >
-                    </td>
-                  </tr>
-                </table>
-
-                {{/if}}
-
-                {{#if sdxClientId}}
-                <p class="section-title">Secure Data Exchange</p>
-                <table
-                  class="details"
-                  role="presentation"
-                  width="100%"
-                  cellpadding="0"
-                  cellspacing="0"
-                >
-                  <tr>
-                    <td class="label">Client</td>
-                    <td class="value mono">{{sdxClientId}}</td>
-                  </tr>
-                  <tr>
-                    <td class="label">Requested by</td>
-                    <td class="value">{{requestedBy}}</td>
-                  </tr>
-                  <tr>
-                    <td class="label">Service organization</td>
+                    <th scope="row" align="left" class="label">Service organization</th>
                     <td class="value">{{serviceOrganization}}</td>
                   </tr>
-                {{/if}}
-                  {{#if serviceName}}
                   <tr>
-                    <td class="label">Service name</td>
+                    <th scope="row" align="left" class="label">Service name</th>
                     <td class="value">{{serviceName}}</td>
                   </tr>
-                  {{/if}}
-                {{#if sdxClientId}}
                   <tr>
-                    <td class="label">Scopes</td>
-                    <td class="value mono">{{scopes}}</td>
-                  </tr>
-                  <tr>
-                    <td class="label">Service</td>
+                    <th scope="row" align="left" class="label">Service</th>
                     <td class="value mono">{{serviceId}}</td>
                   </tr>
                   <tr>
-                    <td class="label">Environment</td>
-                    <td class="value">{{environment}}</td>
-                  </tr>
-                  <tr>
-                    <td class="label">Policy</td>
-                    <td class="value mono">{{policyVersion}}</td>
+                    <th scope="row" align="left" class="label">Scopes</th>
+                    <td class="value">{{scopes}}</td>
                   </tr>
                 </table>
-
-                {{/if}}
-                {{#if hasCssDetails}}
-                <p class="section-title">Common Single Sign-on</p>
-                <table
-                  class="details"
-                  role="presentation"
-                  width="100%"
-                  cellpadding="0"
-                  cellspacing="0"
-                >
+                <h2 class="section-title">Requester details</h2>
+                <table class="details" width="100%" cellpadding="0" cellspacing="0">
                   <tr>
-                    <td class="label">Client</td>
-                    <td class="value mono">{{cssClientId}}</td>
+                    <th scope="row" align="left" class="label">Client organization</th>
+                    <td class="value">{{clientOrganization}}</td>
                   </tr>
                   <tr>
-                    <td class="label">Integration</td>
+                    <th scope="row" align="left" class="label">Client subsystem</th>
+                    <td class="value">{{clientSubsystem}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Requested by</th>
+                    <td class="value">{{requestedBy}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Client CSS request ID (for reference)</th>
                     <td class="value mono">{{cssIntegrationId}}</td>
                   </tr>
+                </table>
+                {{/if}}
+                {{#if closingMessage}}
+                <p class="message">{{closingMessage}}</p>
+                {{/if}}
+                {{#if showOutcomeTable}}
+                <h2 class="section-title">Connection request</h2>
+                <table class="details" width="100%" cellpadding="0" cellspacing="0">
                   <tr>
-                    <td class="label">Privacy zone</td>
-                    <td class="value mono">{{cssPrivacyZone}}</td>
+                    <th scope="row" align="left" class="label">Service organization</th>
+                    <td class="value">{{serviceOrganization}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Service name</th>
+                    <td class="value">{{serviceName}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Service</th>
+                    <td class="value mono">{{serviceId}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Scopes</th>
+                    <td class="value">{{scopes}}</td>
+                  </tr>
+                </table>
+                {{/if}}
+                {{#if isApproved}}
+                <h2 class="section-title">What happens next</h2>
+                <p class="message">Automated provisioning is underway and only takes about a minute to complete.</p>
+                <p class="message">You can open the SDX Catalogue to check your connection details and continue with the rest of your application or service work.</p>
+                {{/if}}
+                {{#if showLateLink}}
+                <table class="button-table" role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td class="button-cell" bgcolor="#013366">
+                      <a class="button" href="{{connectionsUrl}}">View request</a>
+                    </td>
+                  </tr>
+                </table>
+                <p class="message">Note: You will be asked to sign in with B.C. government IDIR</p>
+                {{/if}}
+                {{#if showDecisionContact}}
+                <p class="message">If you have questions about this decision or next steps, contact the provider access manager:</p>
+                <table class="details" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <th scope="row" align="left" class="label">Provider access manager</th>
+                    <td class="value">{{actorName}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Email</th>
+                    <td class="value">{{actorEmail}}</td>
+                  </tr>
+                </table>
+                {{/if}}
+                {{#if showRevocationContact}}
+                <p class="message">If you have questions about why this happened or what to do next, contact the individual who revoked access:</p>
+                <table class="details" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <th scope="row" align="left" class="label">{{actorRoleLabel}}</th>
+                    <td class="value">{{actorName}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" align="left" class="label">Email</th>
+                    <td class="value">{{actorEmail}}</td>
                   </tr>
                 </table>
                 {{/if}}
@@ -198,14 +269,15 @@
             </tr>
             <tr>
               <td class="footer">
+                <p class="footer-product">Peer-to-Peer Service</p>
                 <p class="footer-team">API Program Services Team</p>
                 <p class="footer-org">Province of British Columbia</p>
-                <p class="footer-links">
-                  <a href="{{brochureUrl}}">Open Secure Data Exchange</a>
-                </p>
               </td>
             </tr>
           </table>
+          <!--[if mso]>
+          </td></tr></table>
+          <![endif]-->
         </td>
       </tr>
     </table>

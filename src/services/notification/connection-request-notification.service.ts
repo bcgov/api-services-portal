@@ -9,8 +9,9 @@ import { SubsystemService } from '../batch/subsystem';
 import { GetSubsystemEntryForSubsystem } from '../gateway-patterns/catalog';
 import { OrgGroupService } from '../org-groups/org-group-service';
 import { getEnvironmentContext } from '../workflow/get-namespaces';
+import { firstName } from './name';
 import { NotificationService } from './notification.service';
-import { withoutTrailingSlash } from './urls';
+import { catalogueUrl, withoutTrailingSlash } from './urls';
 
 const logger = Logger('connection-request-notification.service');
 
@@ -202,7 +203,15 @@ const contactsByEmail = (
   return Array.from(byEmail.values());
 };
 
-const brochureUrl = () => {
+const NOT_SPECIFIED = 'Not specified';
+
+export type ConnectionActor = {
+  name?: string;
+  email?: string;
+  namespace?: string;
+};
+
+const uiOrigin = () => {
   const url = process.env.SDX_UI_URL;
   if (!url) {
     throw new Error('SDX_UI_URL is required');
@@ -210,53 +219,93 @@ const brochureUrl = () => {
   return withoutTrailingSlash(url);
 };
 
-const connectionEmailCopy: Record<
+const titledName = (entity?: { title?: string; name?: string }) => {
+  const title = entity?.title?.trim();
+  if (title) return title;
+  const name = entity?.name?.trim();
+  if (name) return name;
+  return undefined;
+};
+
+const scopesFrom = (details: any): string[] | undefined => {
+  if (!Array.isArray(details?.scopes)) return undefined;
+  return details.scopes.filter((scope: unknown) => typeof scope === 'string');
+};
+
+const revocationRole = (
+  actorNamespace?: string,
+  serviceNamespace?: string,
+  consumerNamespace?: string,
+  clientOrganizationName?: string
+) => {
+  const matches = (value?: string) =>
+    Boolean(actorNamespace && value && actorNamespace === value);
+  if (matches(serviceNamespace)) return 'Provider access manager';
+  if (matches(consumerNamespace) || matches(clientOrganizationName)) {
+    return 'Client access manager';
+  }
+  return 'Access manager';
+};
+
+const letterCopy: Record<
   ConnectionNotificationEvent,
-  { subject: string; headline: string; message: string }
+  { subject: (serviceLabel: string) => string; headline: string; message: string }
 > = {
   created: {
-    subject: 'Connection Request',
-    headline: 'Connection request waiting for approval',
-    message:
-      'A new connection request is waiting for your approval. Review the details below, then open the request in Secure Data Exchange.',
+    subject: () => 'Connection request requires review',
+    headline: 'Connection request requires review',
+    message: 'A connection request requires your review in the SDX Catalogue.',
   },
   reapproval: {
-    subject: 'Connection Request',
-    headline: 'Connection request needs approval again',
+    subject: (serviceLabel) =>
+      `Connection change request requires review: ${serviceLabel}`,
+    headline: 'Connection change request requires review',
     message:
-      'A connection request needs to be approved again because the requested access changed. Review the details below, then open the request in Secure Data Exchange.',
+      'The requested access for an existing connection request has changed and requires your review in the SDX Catalogue.',
   },
   approved: {
-    subject: 'Connection Request Approved',
+    subject: (serviceLabel) => `Connection request approved: ${serviceLabel}`,
     headline: 'Connection request approved',
-    message:
-      'Your connection request was approved.',
+    message: 'Your connection request has been approved.',
   },
   rejected: {
-    subject: 'Connection Request Rejected',
+    subject: (serviceLabel) => `Connection request rejected: ${serviceLabel}`,
     headline: 'Connection request rejected',
-    message: 'Your connection request was rejected.',
+    message: 'Your connection request has been rejected.',
   },
   changesRejected: {
-    subject: 'Connection changes rejected',
-    headline: 'Proposed connection changes rejected',
+    subject: (serviceLabel) =>
+      `Connection change request rejected: ${serviceLabel}`,
+    headline: 'Connection change request rejected',
     message:
-      'Your proposed connection changes were rejected. The existing approved connection and access remain unchanged.',
+      'Your proposed connection changes were rejected. Your existing connection and access remain unchanged.',
   },
   revoked: {
-    subject: 'Connection Revoked',
+    subject: (serviceLabel) => `Connection revoked: ${serviceLabel}`,
     headline: 'Connection revoked',
     message:
-      'Your approved connection was revoked. The client no longer has access to this service.',
+      'Your approved connection has been revoked. You no longer have access to this service through this connection.',
   },
 };
 
-const connectionsUrl = (org?: string) => {
-  const url = new URL(`${brochureUrl()}/connections`);
-  if (org) {
-    url.searchParams.set('org', org);
+const CLOSING_MESSAGE: Partial<Record<ConnectionNotificationEvent, string>> = {
+  created:
+    'Open the request in the SDX Catalogue to review the details and follow up on any service-specific onboarding, access adjustments (such as rate limiting), or data/completion expectations before deciding how to proceed.',
+  reapproval:
+    'Open the request in the SDX Catalogue to review the updated access details and follow up on any service-specific onboarding, access adjustments (such as rate limiting), or data/completion expectations before deciding how to proceed.',
+};
+
+const letterFlags = (event: ConnectionNotificationEvent) => {
+  if (event === 'created' || event === 'reapproval') {
+    return { isManagerReview: true, showEarlyLink: true };
   }
-  return url.toString();
+  if (event === 'approved') {
+    return { showOutcomeTable: true, isApproved: true, showLateLink: true };
+  }
+  if (event === 'rejected' || event === 'changesRejected') {
+    return { showOutcomeTable: true, showDecisionContact: true };
+  }
+  return { showOutcomeTable: true, showRevocationContact: true };
 };
 
 export class ConnectionRequestNotificationService {
@@ -278,12 +327,14 @@ export class ConnectionRequestNotificationService {
     existingItem,
     originalInput,
     updatedItem,
+    actor,
   }: {
     context: any;
     operation: string;
     existingItem?: ConnectionRequest;
     originalInput?: Partial<ConnectionRequest>;
     updatedItem?: ConnectionRequest;
+    actor?: ConnectionActor;
   }) {
     const event = getConnectionNotificationEvent(
       operation,
@@ -298,9 +349,7 @@ export class ConnectionRequestNotificationService {
     // A deleted connection only has its state from before the delete
     const item = updatedItem ?? existingItem;
     const template = 'connection-rqst';
-    const requesterDetails = parseRequesterDetails(
-      item.requesterDetails
-    );
+    const requesterDetails = parseRequesterDetails(item.requesterDetails);
     const requester = resolveRequester(requesterDetails);
 
     try {
@@ -312,54 +361,81 @@ export class ConnectionRequestNotificationService {
       try {
         service = await this.findService(context, item.serviceId);
       } catch (err) {
-        logger.warn('Unable to resolve service details for %s: %s', item.serviceId, err);
+        logger.warn(
+          'Unable to resolve service details for %s: %s',
+          item.serviceId,
+          err
+        );
       }
-      let linkOrg = isManagerEvent ? service?.organization?.name : undefined;
-      if (!isManagerEvent) {
-        try {
-          const client = await this.findClient(context, item.clientId);
-          linkOrg = client?.organization?.name;
-        } catch (err) {
-          logger.warn(
-            'Unable to resolve the client organization for %s: %s',
-            item.clientId,
-            err
-          );
-        }
+      let consumerSubsystem;
+      try {
+        consumerSubsystem = await this.findClient(context, item.clientId);
+      } catch (err) {
+        logger.warn(
+          'Unable to resolve the consumer subsystem for %s: %s',
+          item.clientId,
+          err
+        );
       }
-      const { subject, ...copy } = connectionEmailCopy[event];
-      const cssClient = requesterDetails?.client;
+      const serviceLabel = service?.title?.trim() || item.serviceId;
+      const copy = letterCopy[event];
+      const proposedScopes =
+        event === 'reapproval'
+          ? scopesFrom(
+              parseJsonObject(item.proposedConfiguration).requesterDetails
+            )
+          : undefined;
+      const scopes = (proposedScopes ?? scopesFrom(requesterDetails) ?? []).join(
+        ', '
+      );
+      const linkParams: Array<[string, string | undefined]> = [
+        [
+          'org',
+          isManagerEvent
+            ? service?.organization?.name
+            : consumerSubsystem?.organization?.name,
+        ],
+        ['openClient', item.clientId],
+      ];
+      const connectionsUrl =
+        isManagerEvent
+          ? catalogueUrl(uiOrigin(), '/connections', linkParams)
+          : event === 'approved'
+            ? catalogueUrl(uiOrigin(), '/console/common-sso', linkParams)
+            : '';
+      const serviceNamespace =
+        service?.namespace || service?.subsystem?.namespace;
       const contextValues = {
-        // The CSS table is only shown when the request carries CSS client details
-        hasCssDetails: Boolean(
-          cssClient?.clientId ||
-            cssClient?.integrationId ||
-            cssClient?.privacyZone
-        ),
-        cssClientId: cssClient?.clientId || 'Not specified',
-        cssIntegrationId: cssClient?.integrationId || 'Not specified',
-        cssPrivacyZone: cssClient?.privacyZone || 'Not specified',
-        sdxClientId: item.clientId,
+        ...letterFlags(event),
+        headline: copy.headline,
+        message: copy.message,
+        closingMessage: CLOSING_MESSAGE[event] || '',
         requestedBy: describeRequester(requester),
         serviceId: item.serviceId,
         serviceOrganization:
-          service?.subsystem?.organization?.title ||
-          service?.organization?.name ||
-          service?.subsystem?.organization?.name ||
-          'Not available',
-        serviceName: service?.title,
-        scopes: (Array.isArray(requesterDetails?.scopes) ? requesterDetails.scopes : []).join(', ') || 'None',
-        environment: item.environment,
-        policyVersion: item.policyVersion,
-        connectionsUrl:
-          event === 'revoked' || event === 'rejected' ? '' : connectionsUrl(linkOrg),
-        brochureUrl: brochureUrl(),
-        ...copy,
+          titledName(service?.subsystem?.organization) ||
+          titledName(service?.organization) ||
+          NOT_SPECIFIED,
+        serviceName: service?.title?.trim() || NOT_SPECIFIED,
+        scopes: scopes || 'None',
+        cssIntegrationId:
+          requesterDetails?.client?.integrationId || NOT_SPECIFIED,
+        clientOrganization:
+          titledName(consumerSubsystem?.organization) || NOT_SPECIFIED,
+        clientSubsystem: consumerSubsystem?.name?.trim() || NOT_SPECIFIED,
+        connectionsUrl,
+        actorName: actor?.name?.trim() || NOT_SPECIFIED,
+        actorEmail: actor?.email?.trim() || NOT_SPECIFIED,
+        actorRoleLabel: revocationRole(
+          actor?.namespace,
+          serviceNamespace,
+          consumerSubsystem?.namespace,
+          consumerSubsystem?.organization?.name
+        ),
       };
 
       if (isManagerEvent) {
-        const namespace = service?.namespace || service?.subsystem?.namespace;
-        if (!namespace) {
+        if (!serviceNamespace) {
           logger.warn(
             'Unable to notify access managers for connection request: service namespace not found'
           );
@@ -369,7 +445,7 @@ export class ConnectionRequestNotificationService {
         const contacts = contactsByEmail(
           await this.findAccessManagers(
             context,
-            namespace,
+            serviceNamespace,
             'Connection.Manage'
           ),
           await this.findRoleAccessManagers(
@@ -384,12 +460,12 @@ export class ConnectionRequestNotificationService {
               this.notification.notify(
                 {
                   email: contact.email,
-                  name: contact.name,
+                  name: firstName(contact.name),
                   username: contact.username,
                 },
                 {
                   template,
-                  subject: `${subject} - ${item.serviceId}`,
+                  subject: copy.subject(serviceLabel),
                   context: contextValues,
                 }
               )
@@ -408,12 +484,12 @@ export class ConnectionRequestNotificationService {
       await this.notification.notify(
         {
           email: requester.email,
-          name: requester.name,
+          name: firstName(requester.name),
           username: requester.username || '',
         },
         {
           template,
-          subject: `${subject} - ${item.serviceId}`,
+          subject: copy.subject(serviceLabel),
           context: contextValues,
         }
       );

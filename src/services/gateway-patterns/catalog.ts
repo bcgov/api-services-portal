@@ -162,6 +162,9 @@ export async function GetCatalog(
         privacyZone: c.subsystem.privacyZone,
         organization: {
           name: c.organization.name,
+          // The spec's organization query only returns the name. The subsystem
+          // organization is loaded with its title, which onboarding mail prefers.
+          title: c.subsystem?.organization?.title || c.organization.title,
         },
         member: {
           memberClass: member.memberClass,
