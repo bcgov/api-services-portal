@@ -99,9 +99,15 @@ export class NotificationService {
     // Mail clients ignore linked stylesheets, so a template's companion .css
     // file is inlined into style attributes before values are substituted
     const stylesheet = path.resolve(__dirname, `templates/${templateName}.css`);
-    const template = fs.existsSync(stylesheet)
+    const inlined = fs.existsSync(stylesheet)
       ? juice.inlineContent(html, fs.readFileSync(stylesheet, 'utf8'))
       : html;
+    // :focus cannot be inlined. Keep it in a style block so keyboard users
+    // get a navy outline with a white gap around the button.
+    const template = inlined.replace(
+      '</head>',
+      '<style type="text/css">a.button:focus{outline:2px solid #013366;outline-offset:2px;box-shadow:0 0 0 2px #ffffff;}</style></head>'
+    );
     // Single pass so substituted values can never introduce new placeholders
     const substituted = template.replace(/{{(\w+)}}/g, (placeholder, key) => {
       if (!Object.prototype.hasOwnProperty.call(values, key)) return placeholder;

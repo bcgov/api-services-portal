@@ -16,10 +16,13 @@
     >
       <tr>
         <td class="wrapper-cell" align="center">
+          <!--[if mso]>
+          <table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0"><tr><td>
+          <![endif]-->
           <table
             class="container"
             role="presentation"
-            width="600"
+            width="100%"
             cellpadding="0"
             cellspacing="0"
           >
@@ -51,7 +54,7 @@
                     <td class="value mono">{{cssRequestId}}</td>
                   </tr>
                 </table>
-                <p class="message">Want to check your submission details and view updates?</p>
+                <h2 class="section-title flush">Want to check your submission details and view updates?</h2>
                 <p class="message">View your submissions in the SDX Catalogue.</p>
                 {{/if}}
                 {{#if isOperationsNotice}}
@@ -137,7 +140,7 @@
                 {{/if}}
                 {{#if isOnboardingComplete}}
                 <h2 class="section-title">{{connectionTableTitle}}</h2>
-                <table class="details" width="100%" cellpadding="0" cellspacing="0">
+                <table class="details spaced" width="100%" cellpadding="0" cellspacing="0">
                   <tr>
                     <th scope="col" align="left" class="column-label">Organization / Ministry</th>
                     <th scope="col" align="left" class="column-label">Service / Integration</th>
@@ -272,6 +275,9 @@
               </td>
             </tr>
           </table>
+          <!--[if mso]>
+          </td></tr></table>
+          <![endif]-->
         </td>
       </tr>
     </table>
