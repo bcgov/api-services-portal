@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PolicyService } from '../../policy-service.js';
 
-test('allows a fully configured R0 privacy-zone token-exchange request', () => {
-  const result = new PolicyService().validateConnectionRequest('SDX.R0.00', {
+test('validates R0 privacy-zone token-exchange requests by environment', () => {
+  const policy = new PolicyService();
+  const request = {
     clientId: 'MIN.CITZ.EXAMPLE-UI',
-    serviceId: 'APSTST.MIN.EXAMPLE.SERVICE.v0',
-    environment: 'apstst',
     isApproved: false,
     isActive: false,
     policyVersion: 'SDX.R0.00',
@@ -95,10 +94,22 @@ test('allows a fully configured R0 privacy-zone token-exchange request', () => {
         sdx_trusted_issuers: ['https://issuer.example/realms/standard'],
       },
     },
-  });
+  };
 
-  assert.equal(result.allowed, true, result.errors.join('; '));
-  assert.equal(result.decision, 'allow');
+  for (const environment of ['apsdev', 'apstst', 'dev', 'stg', 'prod']) {
+    const result = policy.validateConnectionRequest('SDX.R0.00', {
+      ...request,
+      serviceId: `${environment.toUpperCase()}.MIN.EXAMPLE.SERVICE.v0`,
+      environment,
+    });
+    const expected = environment === 'prod' ? 'deny' : 'allow';
+    assert.equal(
+      result.decision,
+      expected,
+      `${environment}: ${result.errors.join('; ')}`
+    );
+    assert.equal(result.allowed, expected === 'allow');
+  }
 
   const withManagedScopes = new PolicyService().validateConnectionRequest(
     'SDX.R0.00',

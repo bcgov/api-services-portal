@@ -39,12 +39,12 @@ unless {
     context.serviceId != ""
 };
 
-forbid ( // Deny if environment is anything except dev
+forbid ( // Deny missing or unsupported R0 environments
     principal,
     action == SDX::Action::"SubmitConnectionRequest",
     resource is SDX::ConnectionRequest
 )
 unless {
     context has environment &&
-    (context.environment == "apsdev" || context.environment == "apstst" || context.environment == "dev")
+    ["apsdev", "apstst", "dev", "stg"].contains(context.environment)
 };
