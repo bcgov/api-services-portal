@@ -373,6 +373,7 @@ function upgradeToTrustSign(
     name: 'trust-sign',
     tags: tags,
     config: edgeTrustSignPluginConfig({
+      includeIssuer: true,
       direction: 'request',
       runtimeGroupName: data.clientRuntimeGroup.name!,
       environment: environment!,

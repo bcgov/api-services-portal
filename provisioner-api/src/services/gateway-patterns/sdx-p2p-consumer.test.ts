@@ -156,6 +156,17 @@ test('omits the deprecated audience from new token-exchange configurations', () 
   assert.equal('audience' in tokenExchangePlugin.config, false);
 });
 
+test('signs requests with the client runtime issuer and matching JWKS', () => {
+  const resources = evaluateConsumerPattern({ sign: {} });
+  const signPlugin = resources[0].plugins.find(
+    (plugin: { name: string }) => plugin.name === 'trust-sign'
+  );
+  const issuer = 'https://sdx.example/keysets/sdx.edge.client-runtime.dev';
+  assert.equal(signPlugin.config.direction, 'request');
+  assert.equal(signPlugin.config.issuer, issuer);
+  assert.equal(signPlugin.config.jwks_uri, `${issuer}/.well-known/jwks.json`);
+});
+
 test('emits the trusted JWKS prefix required by the current plugin', () => {
   const resources = evaluateConsumerPattern({ verify: {} });
   const verifyPlugin = resources[0].plugins.find(
