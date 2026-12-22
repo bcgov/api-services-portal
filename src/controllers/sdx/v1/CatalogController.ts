@@ -35,7 +35,6 @@ import {
   GetCatalogByName,
   GetScopes,
   GetSubsystemEntryForSubsystem,
-  ParseClientId,
   ResourceScopeEntry,
   ServiceCatalogEntry,
   SubsystemEntry,
@@ -45,7 +44,6 @@ import {
   getOrganizations,
 } from '../../../services/keystone/organization';
 import { KeystoneService } from '../../ioc/keystoneInjector';
-import assert from 'assert';
 import { ResourceScope } from '../../../services/workflow/openapi-spec-loader';
 import { GroupAccessService } from '../../../services/org-groups';
 import { getGwaProductEnvironment } from '../../../services/workflow';
@@ -214,13 +212,6 @@ export class CatalogController extends Controller {
     const ctx = this.keystone.sudo();
     const subsystem = await subsystemService.findSubsystemByClientId(ctx, name);
     const result = GetSubsystemEntryForSubsystem(subsystem);
-
-    const client = ParseClientId(name);
-    assert.strictEqual(
-      result.member.memberClass,
-      client.member.memberClass,
-      'Member class does not matchh'
-    );
 
     if (includeAccess) {
       await EnrichWithAccess(ctx, result);
