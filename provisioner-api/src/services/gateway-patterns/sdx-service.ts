@@ -1,3 +1,5 @@
+import type { GatewayAdminService } from '../gateway-admin-service.js';
+import { resolveEdgeAlgorithm } from './edge-signing.js';
 import { FastifyBaseLogger } from 'fastify/types/logger.js';
 import type {
   RuntimeGroup,
@@ -48,6 +50,7 @@ interface ServiceUpgrades {
 
 interface SDXServicePatternData {
   gatewayId: string;
+  edgeAlgorithm?: string;
   subsystem: SubsystemEntry;
   service: EnrichedServiceCatalogEntry;
   subsystemRuntimeGroup: RuntimeGroup;
@@ -63,14 +66,18 @@ export class SDXServicePattern implements PatternProcessor {
 
   constructor(
     private readonly api: SdxMemberApiClient,
-    private readonly logger?: FastifyBaseLogger
+    private readonly logger?: FastifyBaseLogger,
+    private readonly gatewayAdmin?: GatewayAdminService
   ) {}
 
   id = () => SDXServicePattern.ID;
   requiredParams = () => SDXServicePattern.requiredParams;
   deleteHandling = () => 'delete' as const;
 
-  async inject(inputs: SDXServiceConfig): Promise<SDXServicePatternData> {
+  async inject(
+    inputs: SDXServiceConfig,
+    ctx?: { action?: string }
+  ): Promise<SDXServicePatternData> {
     const { api } = this;
 
     // get all the services for this subsystem from the service catalog
@@ -108,6 +115,12 @@ export class SDXServicePattern implements PatternProcessor {
     );
 
     return {
+      edgeAlgorithm: await resolveEdgeAlgorithm(
+        this.gatewayAdmin,
+        subsystemRG as RuntimeGroup,
+        inputs.upgrades,
+        ctx?.action
+      ),
       gatewayId: subsystemClient.gateway?.id!,
       subsystem: subsystemClient,
       service,
@@ -293,7 +306,7 @@ function upgradeToTrustSign(
       direction: 'response',
       runtimeGroupName: data.subsystemRuntimeGroup.name!,
       environment: environment!,
-      alg: inputs.upgrades.sign?.alg || 'ES256',
+      alg: data.edgeAlgorithm || inputs.upgrades.sign?.alg,
     }),
   };
 }

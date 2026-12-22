@@ -1,3 +1,4 @@
+import { resolveEdgeAlgorithm } from './edge-signing.js';
 import type { GatewayAdminService } from '../gateway-admin-service.js';
 import {
   organizationKeySetName,
@@ -48,6 +49,7 @@ export interface ConsumerUpgrades {
     signatureAlgorithm?: string;
   };
   tokenExchange: {
+    algorithm?: string;
     tokenEndpoint: string;
     clientId: string;
     scopes: string[];
@@ -58,6 +60,7 @@ export interface ConsumerUpgrades {
 
 export interface SDXP2PConsumerPatternData {
   gatewayId: string;
+  edgeAlgorithm?: string;
   service: EnrichedServiceCatalogEntry;
   client: EnrichedSubsystemEntry;
   serviceSubsystem: EnrichedSubsystemEntry;
@@ -201,6 +204,12 @@ export class SDXP2PConsumerPattern implements PatternProcessor {
     }
 
     return {
+      edgeAlgorithm: await resolveEdgeAlgorithm(
+        this.gatewayAdmin,
+        (overrideRG || clientRG) as RuntimeGroup,
+        inputs.upgrades,
+        ctx?.action
+      ),
       gatewayId: orgClient.gateway.id,
       client: orgClient,
       service: subsystemService as EnrichedServiceCatalogEntry,
@@ -376,7 +385,7 @@ function upgradeToTrustSign(
       direction: 'request',
       runtimeGroupName: data.clientRuntimeGroup.name!,
       environment: environment!,
-      alg: inputs.upgrades.sign?.alg || 'ES256',
+      alg: data.edgeAlgorithm || inputs.upgrades.sign?.alg,
     }),
   };
 }
@@ -408,6 +417,10 @@ function upgradeToTokenExchange(
     name: 'token-exchange',
     tags: tags,
     config: edgeTokenExchangePluginConfig({
+      algorithm:
+        data.edgeAlgorithm ||
+        tokenExchangeConfig?.algorithm ||
+        inputs.upgrades.sign?.alg,
       runtimeGroupName: data.clientRuntimeGroup.name!,
       environment: data.clientRuntimeGroup.environment!,
       clientId: tokenExchangeConfig?.clientId,

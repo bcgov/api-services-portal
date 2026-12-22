@@ -163,6 +163,32 @@ npm run spec:json   # writes openapi.json
 npm run lint:spec   # regenerates openapi.yaml and runs Spectral (fails on warn)
 ```
 
+## Edge signing during key rotation
+
+When applying consumer, provider, service or service-ops routes, the provisioner
+reads the signing runtime’s public keys from `sdx.edge.<runtime>.<environment>`.
+The consumer uses its runtime override when supplied. Both `trust-sign` and
+`token-exchange` use the same mounted edge key.
+
+| Published keys | Algorithm | Signing digest |
+| --- | --- | --- |
+| P-256 | ES256 | SHA-256 |
+| P-384 | ES384 | SHA-384 |
+| No keys yet | ES256 by default | SHA-256 |
+
+Deploy ES384-capable signers and verifiers before switching keys. During a
+mixed-curve rotation, the keyset cannot identify the mounted private key.
+Set `upgrades.sign.alg` to match that key, or use
+`upgrades.tokenExchange.algorithm` for exchange-only routes. If both are set,
+they must agree. An ambiguous keyset or a selection that conflicts with the
+published keys stops provisioning. For managed policies without an override,
+reapply once the keyset contains only the active curve.
+
+Reapply affected routes after changing curves or registering a key for a
+previously empty keyset. Key publication alone does not update existing routes.
+A failed gateway lookup stops the apply. Deletion skips the lookup.
+Organization counter-signing uses a separate key and configuration.
+
 ## SDX R1 security configuration
 
 An environment used for R1 must include all three of these fields:

@@ -1,3 +1,4 @@
+import { resolveEdgeAlgorithm } from './edge-signing.js';
 import type { GatewayAdminService } from '../gateway-admin-service.js';
 import {
   organizationKeySetName,
@@ -50,6 +51,7 @@ interface ProviderUpgrades {
     signatureAlgorithm?: string;
   };
   tokenExchange: {
+    algorithm?: string;
     tokenEndpoint: string;
     clientId: string;
     scopes: string[];
@@ -59,6 +61,7 @@ interface ProviderUpgrades {
 
 export interface SDXP2PProviderPatternData {
   gatewayId: string;
+  edgeAlgorithm?: string;
   service: EnrichedServiceCatalogEntry;
   client: EnrichedSubsystemEntry;
   serviceSubsystem: EnrichedSubsystemEntry;
@@ -211,6 +214,12 @@ export class SDXP2PProviderPattern implements PatternProcessor {
     }
 
     return {
+      edgeAlgorithm: await resolveEdgeAlgorithm(
+        this.gatewayAdmin,
+        serviceRG as RuntimeGroup,
+        inputs.upgrades,
+        ctx?.action
+      ),
       gatewayId: service.subsystem.gateway.id,
       client,
       service,
@@ -396,7 +405,7 @@ function upgradeToTrustSign(
       direction: 'response',
       runtimeGroupName: data.serviceRG.name!,
       environment: data.serviceRG.environment!,
-      alg: inputs.upgrades.sign?.alg || 'ES256',
+      alg: data.edgeAlgorithm || inputs.upgrades.sign?.alg,
     }),
   };
 }
@@ -426,6 +435,10 @@ function upgradeToTokenExchange(
     name: 'token-exchange',
     tags: tags,
     config: edgeTokenExchangePluginConfig({
+      algorithm:
+        data.edgeAlgorithm ||
+        tokenExchangeConfig?.algorithm ||
+        inputs.upgrades.sign?.alg,
       runtimeGroupName: data.serviceRG.name!,
       environment: data.serviceRG.environment!,
       clientId: tokenExchangeConfig?.clientId,

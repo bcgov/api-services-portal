@@ -81,8 +81,12 @@ export class PatternsEvaluatorService {
         gatewayAdmin
       ),
       [SDXRuntimeGroupPattern.ID]: new SDXRuntimeGroupPattern(sdx, logger),
-      [SDXServicePattern.ID]: new SDXServicePattern(sdx, logger),
-      [SDXServiceOpsPattern.ID]: new SDXServiceOpsPattern(sdx, logger),
+      [SDXServicePattern.ID]: new SDXServicePattern(sdx, logger, gatewayAdmin),
+      [SDXServiceOpsPattern.ID]: new SDXServiceOpsPattern(
+        sdx,
+        logger,
+        gatewayAdmin
+      ),
       [SDXSubsystemPattern.ID]: new SDXSubsystemPattern(sdx, logger),
     };
   }
