@@ -127,10 +127,10 @@ test('emits current trust verification and mTLS ACL plugin fields', () => {
   const signPlugin = resources[0].plugins.find(
     (plugin: { name: string }) => plugin.name === 'trust-sign'
   );
-  assert.equal(
-    signPlugin.config.jwks_uri,
-    'https://sdx.example/keysets/sdx.edge.provider-runtime.dev/.well-known/jwks.json'
-  );
+  const issuer = 'https://sdx.example/keysets/sdx.edge.provider-runtime.dev';
+  assert.equal(signPlugin.config.direction, 'response');
+  assert.equal(signPlugin.config.issuer, issuer);
+  assert.equal(signPlugin.config.jwks_uri, `${issuer}/.well-known/jwks.json`);
 
   const mtlsAclPlugin = resources[0].plugins.find(
     (plugin: { name: string }) => plugin.name === 'mtls-acl'

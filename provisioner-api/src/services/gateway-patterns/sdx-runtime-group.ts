@@ -2,7 +2,7 @@ import { FastifyBaseLogger } from 'fastify/types/logger.js';
 import type { SdxMemberApiClient } from '../../clients/sdx-member/index.js';
 import type { RuntimeGroup } from '../../clients/sdx-member/index.js';
 import { PatternProcessor } from '../patterns-evaluator.js';
-import { assert } from './utils.js';
+import { assert, edgeJwksUriPrefix } from './utils.js';
 import { getRequiredEnvUrl } from '../../config/environments.js';
 
 export interface SDXRuntimeGroupPatternConfig {
@@ -173,6 +173,7 @@ export class SDXRuntimeGroupPattern implements PatternProcessor {
             paths: [
               '/.well-known/jwks.json',
               '~/keysets/(?<key_set>.+)/.well-known/jwks.json',
+              '~/keysets/(?<key_set>[A-Za-z0-9._~-]+)/\\.well-known/openid-configuration$',
             ],
             methods: ['GET'],
             protocols: ['http', 'https'],
@@ -182,7 +183,7 @@ export class SDXRuntimeGroupPattern implements PatternProcessor {
           {
             name: 'trust-registry',
             tags,
-            config: {},
+            config: { issuer_prefix: edgeJwksUriPrefix(inputs.environment) },
           },
         ],
       },
