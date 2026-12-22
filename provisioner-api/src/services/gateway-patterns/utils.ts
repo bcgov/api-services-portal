@@ -96,7 +96,7 @@ export function edgeTrustSignPluginConfig(opts: {
     jwks_uri: `${edgeJwksUriPrefix(
       opts.environment
     )}${keySetName}/.well-known/jwks.json`,
-    hash_alg: 'sha256',
+    hash_alg: opts.alg === 'ES384' ? 'sha384' : 'sha256',
   };
 }
 
@@ -159,6 +159,7 @@ export function mtlsAclPluginConfig(opts: {
 }
 
 export function edgeTokenExchangePluginConfig(opts: {
+  algorithm?: string;
   runtimeGroupName: string;
   environment: string;
   clientId?: string;
@@ -178,7 +179,7 @@ export function edgeTokenExchangePluginConfig(opts: {
     target_privacy_zone_scope: opts.targetPrivacyZoneScope,
     keyset_name: edgeKeySetName(opts.runtimeGroupName, opts.environment),
     private_key_location: '/etc/secrets/sdx-edge-signing-cert/tls.key',
-    algorithm: 'ES256',
+    algorithm: opts.algorithm || 'ES256',
     expiration: 60,
   };
 }
