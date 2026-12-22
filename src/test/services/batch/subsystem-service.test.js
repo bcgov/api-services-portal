@@ -76,6 +76,32 @@ describe('SubsystemService', () => {
     mockUpdate.mockResolvedValue({ id: 'association-a' });
   });
 
+  describe('findSubsystemByClientId', () => {
+    it('matches the subsystem name and both quoted organization tags', async () => {
+      const context = {};
+      getRecords.mockResolvedValueOnce([{ id: 'subsystem-123' }]);
+
+      await new SubsystemService().findSubsystemByClientId(
+        context,
+        'LAB.MIN.CITZ.MY-SUBSYSTEM'
+      );
+
+      expect(getRecords).toHaveBeenCalledWith(
+        context,
+        'Subsystem',
+        undefined,
+        expect.any(Array),
+        expect.objectContaining({
+          variables: {
+            name: 'MY-SUBSYSTEM',
+            memberId: '"member_id:CITZ"',
+            memberClass: '"member_class:MIN"',
+          },
+        })
+      );
+    });
+  });
+
   describe('deleteSubsystem', () => {
     const context = {};
     const subsystem = {

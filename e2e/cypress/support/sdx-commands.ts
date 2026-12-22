@@ -572,12 +572,16 @@ export function applyRuntimeGroupPublicKeyPattern(
   return cy.callAPI(`ds/api/sdx/v1/organizations/${orgName}/patterns/sdx-keys.r1`, 'PUT')
 }
 
-export function registerHostOrganization(name: string, memberId: string) {
+export function registerHostOrganization(
+  name: string,
+  memberId: string,
+  memberClass = 'MIN'
+) {
   cy.setRequestBody({
     name,
     title: name,
     description: 'e2e host org for runtime group activity',
-    tags: ['member_class:MIN', `member_id:${memberId}`],
+    tags: [`member_class:${memberClass}`, `member_id:${memberId}`],
     orgUnits: [],
     extSource: 'ckan',
     extRecordHash: '',

@@ -389,11 +389,18 @@ class SubsystemService {
       undefined,
       ['organization', 'namespace'],
       {
-        query: '$name: String!, $tag: String!',
-        clause: '{ organization: { tags_contains: $tag }, name: $name }',
+        query: '$name: String!, $memberId: String!, $memberClass: String!',
+        clause: `{
+          name: $name,
+          organization: {
+            AND: [{ tags_contains: $memberId }, { tags_contains: $memberClass }]
+          }
+        }`,
         variables: {
           name: client.subsystem.name,
-          tag: `member_id:${client.member.memberId}`,
+          // Match whole tags in the JSON array, including their quotes.
+          memberId: JSON.stringify(`member_id:${client.member.memberId}`),
+          memberClass: JSON.stringify(`member_class:${client.member.memberClass}`),
         },
       }
     );
