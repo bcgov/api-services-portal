@@ -14,6 +14,7 @@ const { ApiGraphqlWhitelistApp } = require('./api-graphql-whitelist');
 const { ApiHealthApp } = require('./api-health');
 const { MaintenanceApp } = require('./api-maintpage');
 const { ApiOpenapiApp } = require('./api-openapi');
+const { configureApiBodyParsing } = require('./api-body-parser');
 const { ApiDSProxyApp } = require('./api-proxy-ds');
 const { JsonHandlerApp } = require('./api-json-handler');
 
@@ -264,8 +265,6 @@ const apps = [
 const dev = process.env.NODE_ENV !== 'production';
 
 const configureExpress = (app: any) => {
-  const express = require('express');
-
   // if there is code coverage information
   // then expose an endpoint that returns it
   if (process.env.TEST_COVERAGE) {
@@ -274,7 +273,7 @@ const configureExpress = (app: any) => {
     require('@cypress/code-coverage/middleware/express')(app);
   }
 
-  app.use(express.json({ limit: '300kb' }));
+  configureApiBodyParsing(app);
 
   app.use(function errorHandler(err: any, req: any, res: any, next: any) {
     if (err instanceof SyntaxError) {

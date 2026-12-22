@@ -542,9 +542,9 @@ This uploads the `toys.v1.yaml` OpenAPI document and creates an SDX OAS service.
 curl -i \
   -X PUT \
   -H "Authorization: Bearer ${API_KEY}" \
-  -H "Content-Type: application/octet-stream" \
+  -H "Content-Type: application/yaml" \
   --data-binary @e2e/cypress/fixtures/toys.v1.yaml \
-  "http://oauth2proxy.localtest.me:4180/ds/api/sdx/v1/organizations/ministry-of-kittens-${DATASET_ID}/oas-services?subsystem=SUBSYS-${DATASET_ID}"
+  "http://oauth2proxy.localtest.me:4180/ds/api/sdx/v1/organizations/ministry-of-kittens-${DATASET_ID}/oas-services?subsystem=SUBSYS-${DATASET_ID}&environment=dev"
 ```
 
 Expected output:
