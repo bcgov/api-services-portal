@@ -1,3 +1,4 @@
+import type { TokenExchangeEndpoint } from '../../config/token-exchange.js';
 import type { GatewayAdminService } from '../gateway-admin-service.js';
 import {
   organizationKeySetName,
@@ -48,7 +49,8 @@ export interface ConsumerUpgrades {
     signatureAlgorithm?: string;
   };
   tokenExchange: {
-    tokenEndpoint: string;
+    tokenEndpoint?: string;
+    tokenEndpoints?: TokenExchangeEndpoint[];
     clientId: string;
     scopes: string[];
     audience?: string;
@@ -412,6 +414,7 @@ function upgradeToTokenExchange(
       environment: data.clientRuntimeGroup.environment!,
       clientId: tokenExchangeConfig?.clientId,
       tokenEndpoint: tokenExchangeConfig?.tokenEndpoint,
+      tokenEndpoints: tokenExchangeConfig?.tokenEndpoints,
       scopes: tokenExchangeConfig?.scopes,
       audience: tokenExchangeConfig?.audience,
       targetPrivacyZoneScope: tokenExchangeConfig?.targetPrivacyZoneScope,

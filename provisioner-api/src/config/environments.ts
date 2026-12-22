@@ -1,4 +1,8 @@
 import { readFileSync } from 'node:fs';
+import {
+  validateTokenExchangeEndpoints,
+  type TokenExchangeEndpoint,
+} from './token-exchange.js';
 import { InternalError, withDetails } from '../errors/api-errors.js';
 
 /**
@@ -53,11 +57,13 @@ export type EnvironmentConfig = {
    */
   sdx_token_exchange_client_id?: string;
   /**
-   * Token endpoint used by the SDX edge. Required by the R1 preflight and
+   * Legacy token endpoint used by the P2P edge. Alternative to issuer mappings and
    * deliberately independent of the control-plane `oauth_token_url`.
    * Optional here only because non-R1 environments share this file format.
    */
   sdx_token_exchange_token_url?: string;
+  /** P2P issuer mappings; mutually exclusive with the legacy single endpoint. */
+  sdx_token_exchange_endpoints?: TokenExchangeEndpoint[];
   /** Issuers accepted for original and exchanged SDX access tokens. */
   sdx_trusted_issuers?: string[];
 };
@@ -66,7 +72,7 @@ export type EnvironmentConfig = {
 export type R1EnvironmentConfig = EnvironmentConfig & {
   client_runtime_override: string;
   sdx_token_exchange_client_id: string;
-  sdx_token_exchange_token_url: string;
+  sdx_token_exchange_token_url?: string;
   sdx_trusted_issuers: string[];
 };
 
@@ -184,6 +190,12 @@ function validate(parsed: unknown, path: string): EnvironmentsConfig {
     optionalString(entry, 'sdx_token_exchange_client_id', name, path);
     optionalString(entry, 'sdx_token_exchange_token_url', name, path);
     optionalStringArray(entry, 'sdx_trusted_issuers', name, path);
+    const tokenEndpoints = validateTokenExchangeEndpoints(
+      entry.sdx_token_exchange_endpoints,
+      entry.sdx_trusted_issuers,
+      entry.sdx_token_exchange_token_url,
+      name
+    );
     result[name] = {
       client_id: entry.client_id as string | undefined,
       oauth_token_url: entry.oauth_token_url as string,
@@ -202,6 +214,9 @@ function validate(parsed: unknown, path: string): EnvironmentsConfig {
         | string
         | undefined,
       sdx_trusted_issuers: entry.sdx_trusted_issuers as string[] | undefined,
+      ...(tokenEndpoints
+        ? { sdx_token_exchange_endpoints: tokenEndpoints }
+        : {}),
     };
   }
   return result;
