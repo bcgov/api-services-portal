@@ -18,6 +18,7 @@ const { ApiDSProxyApp } = require('./api-proxy-ds');
 const { JsonHandlerApp } = require('./api-json-handler');
 
 const { OpsMetrics } = require('./services/report/ops-metrics');
+const { metricsHandler } = require('./services/report/metrics-handler');
 
 const initialiseData = require('./initial-data');
 const session = require('express-session');
@@ -373,13 +374,7 @@ const configureExpress = (app: any) => {
   const opsMetrics = new OpsMetrics(keystone);
   opsMetrics.initialize();
 
-  app.get('/metrics', async (req: any, res: any) => {
-    await opsMetrics.generateMetrics();
-    await opsMetrics.store();
-
-    res.set('Content-Type', 'text/plain');
-    res.end('');
-  });
+  app.get('/metrics', metricsHandler(opsMetrics));
 
   app.get('/about', (req: any, res: any) => {
     res.status(200).json({
