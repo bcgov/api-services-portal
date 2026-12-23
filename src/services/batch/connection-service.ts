@@ -480,9 +480,13 @@ class ConnectionService {
   ): Promise<BatchResult> => {
     let current = connection;
     let status = parseJsonObject(current.provisionerStatus);
-    let intent = parseJsonObject(current.lifecycleIntent);
+    const intent = parseJsonObject(current.lifecycleIntent);
+    const needsDeprovision =
+      current.isActive || status.status !== 'deprovisioned';
+    // A repeated intent on an inactive connection is a no-op in the batch
+    // worker, so each cleanup attempt needs a fresh ID to trigger afterChange.
     const operationId =
-      intent.action === 'revoke' && intent.operationId
+      !needsDeprovision && intent.action === 'revoke' && intent.operationId
         ? intent.operationId
         : uuidv4();
 
@@ -492,14 +496,14 @@ class ConnectionService {
       current,
       requestedAction,
       operationId,
-      status.status === 'deprovisioned' ? 'delete' : 'deprovision',
+      needsDeprovision ? 'deprovision' : 'delete',
       'pending',
       `${requestedAction === 'retry' ? 'Retrying' : 'Revoking'} connection ${
         current.clientId
       } -> ${current.serviceId}.`
     );
 
-    if (current.isActive || status.status !== 'deprovisioned') {
+    if (needsDeprovision) {
       try {
         await syncRecordsThrowErrors(context, 'ConnectionRequest', undefined, {
           clientId: current.clientId,
