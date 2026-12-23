@@ -1,4 +1,5 @@
 const fetch = require('node-fetch');
+const { ValidateError } = require('@tsoa/runtime');
 const {
   OpenAPISpecValidationError,
   OpenAPISpecValidationServiceUnavailableError,
@@ -109,56 +110,78 @@ describe('OpenAPISpecValidationService', () => {
     );
   });
 
-  it('falls back to the default ruleset when the configured ruleset is unavailable', async () => {
-    fetch
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          versions: ['v0.3.0-test', 'v0.2.0-test'],
-        }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          rulesets: ['basic-ruleset'],
-        }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          valid: true,
-          version: 'v0.3.0-test',
-          ruleset: 'basic-ruleset',
-          summary: { errors: 0, warnings: 0, infos: 0, hints: 0 },
-          results: [],
-        }),
+  describe('when a version lacks the configured ruleset', () => {
+    // v1.0.0 has no SDX rulesets; v1.1.0 does.
+    const mockValidationApi = () =>
+      fetch.mockImplementation(async (url, { method }) => {
+        const json = {
+          'GET http://validation.local/versions': {
+            versions: ['v1.1.0', 'v1.0.0'],
+          },
+          'GET http://validation.local/versions/v1.0.0/rulesets': {
+            rulesets: ['basic-ruleset', 'strict-ruleset'],
+          },
+          'GET http://validation.local/versions/v1.1.0/rulesets': {
+            rulesets: ['basic-ruleset', 'sdx-r1-ruleset', 'strict-ruleset'],
+          },
+          'POST http://validation.local/versions/v1.1.0/rulesets/sdx-r1-ruleset/validations':
+            { valid: true, version: 'v1.1.0', ruleset: 'sdx-r1-ruleset' },
+        }[`${method} ${url}`];
+        if (!json) {
+          throw new Error(`Unexpected request: ${method} ${url}`);
+        }
+        return { ok: true, json: async () => json };
       });
 
-    const service = new OpenAPISpecValidationService(
-      'http://validation.local/',
-      undefined,
-      'strict-ruleset'
-    );
+    const validate = (defaultVersion, ruleset, requestedVersion) =>
+      new OpenAPISpecValidationService(
+        'http://validation.local/',
+        defaultVersion,
+        ruleset
+      ).validateRuleset('{"openapi":"3.1.0"}', requestedVersion);
 
-    await service.validateRuleset('{"openapi":"3.1.0"}');
+    const expectRejected = async (promise, message) => {
+      const error = await promise.catch((err) => err);
+      expect(error).toBeInstanceOf(ValidateError);
+      expect(error.fields).toEqual({ 'info.x-csbc-api-standard': { message } });
+      expect(fetch).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ method: 'POST' })
+      );
+    };
 
-    expect(fetch).toHaveBeenNthCalledWith(
-      2,
-      'http://validation.local/versions/v0.3.0-test/rulesets',
-      expect.objectContaining({
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      })
-    );
-    expect(fetch).toHaveBeenNthCalledWith(
-      3,
-      'http://validation.local/versions/v0.3.0-test/rulesets/basic-ruleset/validations',
-      expect.objectContaining({
-        method: 'POST',
-      })
-    );
+    beforeEach(mockValidationApi);
+    afterEach(() => fetch.mockReset());
+
+    it('rejects a declared version and suggests the default version', async () => {
+      await expectRejected(
+        validate('v1.1.0', 'sdx-r1-ruleset', 'v1.0.0'),
+        "OpenAPI specification declares x-csbc-api-standard 'v1.0.0', which does not include the ruleset 'sdx-r1-ruleset' required by this environment. Update info.x-csbc-api-standard to 'v1.1.0'."
+      );
+    });
+
+    it('does not suggest a default version that also lacks the ruleset', async () => {
+      await expectRejected(
+        validate('v1.0.0', 'missing-ruleset', 'v1.1.0'),
+        "OpenAPI specification declares x-csbc-api-standard 'v1.1.0', which does not include the ruleset 'missing-ruleset' required by this environment. Declare a version that includes 'missing-ruleset', or contact the environment's operator."
+      );
+    });
+
+    it('rejects an OAD without a declared version when the default version lacks the ruleset', async () => {
+      await expectRejected(
+        validate('v1.0.0', 'sdx-r1-ruleset'),
+        "OpenAPI specification does not declare x-csbc-api-standard, and this environment's default version 'v1.0.0' does not include the required ruleset 'sdx-r1-ruleset'. Declare a version that includes 'sdx-r1-ruleset', or contact the environment's operator."
+      );
+    });
+
+    it('accepts a declared version that has the ruleset when the default version lacks it', async () => {
+      await expect(
+        validate('v1.0.0', 'sdx-r1-ruleset', 'v1.1.0')
+      ).resolves.toMatchObject({
+        version: 'v1.1.0',
+        ruleset: 'sdx-r1-ruleset',
+      });
+    });
   });
 
   it('uses the declared x-csbc-api-standard version when it is supported', async () => {

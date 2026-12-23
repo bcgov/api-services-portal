@@ -89,8 +89,14 @@ export class OpenAPISpecValidationService {
     spec: string,
     requestedVersion?: string
   ): Promise<OpenAPISpecValidationResult> {
-    const version = await this.getVersion(requestedVersion);
-    const ruleset = await this.getRuleset(version);
+    const { version, defaultVersion } = await this.resolveVersion(
+      requestedVersion
+    );
+    const ruleset = await this.getRuleset(
+      version,
+      defaultVersion,
+      requestedVersion !== undefined
+    );
     const url = `${this.validationApiUrl}/versions/${encodeURIComponent(
       version
     )}/rulesets/${encodeURIComponent(ruleset)}/validations`;
@@ -127,7 +133,13 @@ export class OpenAPISpecValidationService {
     return (await res.json()) as OpenAPISpecValidationResult;
   }
 
-  private async getVersion(requestedVersion?: string): Promise<string> {
+  /**
+   * `version` is the one to validate against; `defaultVersion` is the one this
+   * environment uses when an OAD does not declare x-csbc-api-standard.
+   */
+  private async resolveVersion(
+    requestedVersion?: string
+  ): Promise<{ version: string; defaultVersion: string }> {
     const supportedVersions = await this.getSupportedVersions();
     const latestVersion = supportedVersions[0];
     if (!latestVersion) {
@@ -157,30 +169,59 @@ export class OpenAPISpecValidationService {
           'Validation Failed'
         );
       }
-      return requestedVersion;
+      return { version: requestedVersion, defaultVersion: targetVersion };
     }
 
     this.version = targetVersion;
-    return targetVersion;
+    return { version: targetVersion, defaultVersion: targetVersion };
   }
 
-  private async getRuleset(version: string): Promise<string> {
-    if (!this.configuredRuleset) {
+  /**
+   * Returns the ruleset to validate with. When the version does not include the
+   * configured ruleset, validation fails instead of using a weaker ruleset, both
+   * for a version the OAD declares and for the environment's default version.
+   */
+  private async getRuleset(
+    version: string,
+    defaultVersion: string,
+    isRequestedVersion: boolean
+  ): Promise<string> {
+    const ruleset = this.configuredRuleset;
+    if (!ruleset) {
       return DEFAULT_RULESET;
     }
 
-    const supportedRulesets = await this.getSupportedRulesets(version);
-    if (supportedRulesets.includes(this.configuredRuleset)) {
-      return this.configuredRuleset;
+    if (await this.hasRuleset(version, ruleset)) {
+      return ruleset;
     }
 
-    logger.error(
-      "Configured OAS_VALIDATION_RULESET '%s' is not available for version '%s'. Falling back to default ruleset '%s'.",
-      this.configuredRuleset,
-      version,
-      DEFAULT_RULESET
+    const defaultHasRuleset =
+      version !== defaultVersion &&
+      (await this.hasRuleset(defaultVersion, ruleset));
+
+    if (!defaultHasRuleset) {
+      logger.error(
+        "Configured OAS_VALIDATION_RULESET '%s' is not available for the default version '%s'. Check OAS_VALIDATION_RULESET and OAS_VALIDATION_RULESET_VERSION.",
+        ruleset,
+        defaultVersion
+      );
+    }
+
+    const problem = isRequestedVersion
+      ? `OpenAPI specification declares x-csbc-api-standard '${version}', which does not include the ruleset '${ruleset}' required by this environment.`
+      : `OpenAPI specification does not declare x-csbc-api-standard, and this environment's default version '${version}' does not include the required ruleset '${ruleset}'.`;
+    const resolution = defaultHasRuleset
+      ? `Update info.x-csbc-api-standard to '${defaultVersion}'.`
+      : `Declare a version that includes '${ruleset}', or contact the environment's operator.`;
+
+    throw new ValidateError(
+      validationFields('info.x-csbc-api-standard', `${problem} ${resolution}`),
+      'Validation Failed'
     );
-    return DEFAULT_RULESET;
+  }
+
+  private async hasRuleset(version: string, ruleset: string): Promise<boolean> {
+    return (await this.getSupportedRulesets(version)).includes(ruleset);
   }
 
   private async getSupportedVersions(): Promise<string[]> {
