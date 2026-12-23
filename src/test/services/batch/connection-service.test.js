@@ -975,6 +975,53 @@ describe('ConnectionService', () => {
       expect(service.deleteConnection).not.toHaveBeenCalled();
     });
 
+    it('starts a fresh deprovision operation when retrying an inactive failed revoke', async () => {
+      const service = new ConnectionService();
+      const failed = {
+        ...active,
+        isActive: false,
+        lifecycleIntent: JSON.stringify({
+          action: 'revoke',
+          operationId: 'operation-1',
+          phase: 'deprovision',
+        }),
+        provisionerStatus: JSON.stringify({
+          status: 'failed',
+          operation: 'deprovision',
+          operationId: 'operation-1',
+        }),
+      };
+      service.getConnectionById = jest
+        .fn()
+        .mockResolvedValueOnce(failed)
+        .mockResolvedValueOnce({
+          ...failed,
+          provisionerStatus: JSON.stringify({ status: 'deprovisioned' }),
+        });
+      service.getConnectionDeleteStatus = jest.fn().mockResolvedValue({
+        clientConfigCount: 0,
+        serviceConfigCount: 0,
+      });
+      service.deleteConnection = jest
+        .fn()
+        .mockResolvedValue({ result: 'deleted' });
+
+      await service.lifecycleConnection(context, 'ministry-of-client', '123', {
+        action: 'retry',
+      });
+
+      const [cleanup, finish] = syncRecordsThrowErrors.mock.calls.map(
+        (call) => call[3].lifecycleIntent
+      );
+      expect(cleanup).toEqual({
+        action: 'revoke',
+        operationId: expect.any(String),
+        phase: 'deprovision',
+      });
+      expect(cleanup.operationId).not.toBe('operation-1');
+      expect(finish).toEqual({ ...cleanup, phase: 'delete' });
+    });
+
     it('reports final deletion failure and lets retry resume at delete', async () => {
       const service = new ConnectionService();
       const readyToDelete = {
