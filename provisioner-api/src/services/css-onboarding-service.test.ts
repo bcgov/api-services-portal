@@ -67,7 +67,7 @@ function catalogService(
 ): ServiceCatalogEntry {
   return {
     name,
-    title: name,
+    title: `${name} API`,
     version: '1.0.0',
     description: `${name} service`,
     environment: 'dev',
@@ -84,9 +84,20 @@ function catalogService(
       name: providerId,
       clientId: providerId,
       integrationClientIds: [],
-      organization: { name: `${providerId}-org` },
+      organization: { name: `${providerId}-org`, title: `${providerId} ministry` },
       privacyZone: 'health',
     },
+  };
+}
+
+function heldServiceRow(name: string) {
+  return {
+    providerOrganization: 'provider-a ministry',
+    serviceTitle: `${name} API`,
+    serviceName: name,
+    version: '1.0.0',
+    environment: 'dev',
+    scopes: ['read'],
   };
 }
 
@@ -265,6 +276,7 @@ test('unregistered integration is held and does not upsert connections', async (
     integrationId: 'integration-a',
     submissionId: response.submissionId,
     request,
+    serviceRows: [heldServiceRow('service-a'), heldServiceRow('service-b')],
   });
   assert.equal(ctx.activities.length, 1);
   assert.equal(ctx.activities[0].result, 'success');
@@ -304,6 +316,7 @@ test('a second submission updates the same task', async () => {
     integrationId: 'integration-a',
     submissionId: second.submissionId,
     request: revised,
+    serviceRows: [heldServiceRow('service-a')],
   });
 });
 
@@ -459,6 +472,18 @@ test('complete submits the stored request only after registration', async () => 
   assert.deepEqual(
     (task?.jsonBlob as { results?: unknown }).results,
     completed
+  );
+  assert.deepEqual(
+    (task?.jsonBlob as { serviceRows?: unknown }).serviceRows,
+    [heldServiceRow('service-a')]
+  );
+  assert.deepEqual(
+    (task?.jsonBlob as { consumer?: unknown }).consumer,
+    {
+      name: 'Consumer',
+      clientId: 'consumer-subsystem',
+      organizationName: 'consumer-org',
+    }
   );
 
   assert.equal(

@@ -11,8 +11,7 @@ import {
   waitForConnectionProvisioned,
 } from '../../support/sdx-commands'
 
-const emailSubject = (subject: string, serviceName: string) =>
-  `subject:"${subject} - ${serviceName}"`
+const subjectQuery = (subject: string) => `subject:"${subject}"`
 
 describe('Notification Service - Connection Request Emails', () => {
   beforeEach(() => {
@@ -27,6 +26,7 @@ describe('Notification Service - Connection Request Emails', () => {
           service,
           clientId: service.subsystem.clientId,
           serviceId: service.name,
+          serviceTitle: service.title || service.name,
         }).as('connectionCtx')
       })
     })
@@ -45,15 +45,18 @@ describe('Notification Service - Connection Request Emails', () => {
           expect(status).to.be.equal(200)
           expect(body.result).to.be.equal('created')
 
-          const expectedUrl = `${SDX_UI_URL}/connections?org=${encodeURIComponent(
-            org.name
-          )}`
+          const expectedUrl = `${SDX_UI_URL}/connections?${new URLSearchParams({
+            org: org.name,
+            openClient: clientId,
+          }).toString()}`
           cy.mailpitWaitForEmail(
-            emailSubject('Connection Request', service.name),
+            subjectQuery('Connection request requires review'),
             20000
           ).then((message) => {
             cy.mailpitGetMessage(message.ID).then((details) => {
-              expect(details.HTML).to.include(`href="${expectedUrl}"`)
+              expect(details.HTML).to.include(
+                `href="${expectedUrl.replace(/&/g, '&amp;')}"`
+              )
               cy.request({
                 url: expectedUrl,
                 followRedirect: false,
@@ -63,13 +66,17 @@ describe('Notification Service - Connection Request Emails', () => {
                 expect(
                   decodeURIComponent(String(response.headers.location))
                 ).to.include(`/connections?org=${org.name}`)
+                expect(
+                  decodeURIComponent(String(response.headers.location))
+                ).to.include(`openClient=${clientId}`)
               })
 
               sdxUiLogin()
               cy.visit(expectedUrl)
               cy.contains('summary', clientId, { timeout: 20000 })
                 .should('contain.text', 'Action required')
-                .click()
+                .closest('details')
+                .should('have.attr', 'open')
               cy.contains(service.name)
                 .closest('article')
                 .within(() => {
@@ -89,7 +96,7 @@ describe('Notification Service - Connection Request Emails', () => {
   // action should still send the requester a single email.
   describe('requester emails', () => {
     it('sends one rejected email when a pending request is deleted', () => {
-      cy.get('@connectionCtx').then(({ org, clientId, serviceId }: any) => {
+      cy.get('@connectionCtx').then(({ org, clientId, serviceId, serviceTitle }: any) => {
         // The SDX UI creates requests inactive and rejects them with a delete
         createConnection(
           org,
@@ -98,11 +105,11 @@ describe('Notification Service - Connection Request Emails', () => {
           (id: string) => {
             deleteConnection(org, id)
             cy.mailpitAssertMessageCount(
-              emailSubject('Connection Request Rejected', serviceId),
+              subjectQuery(`Connection request rejected: ${serviceTitle}`),
               1
             )
             cy.mailpitAssertMessageCount(
-              emailSubject('Connection Revoked', serviceId),
+              subjectQuery(`Connection revoked: ${serviceTitle}`),
               0,
               1000
             )
@@ -113,7 +120,7 @@ describe('Notification Service - Connection Request Emails', () => {
     })
 
     it('sends one revoked email when an approved connection is revoked', () => {
-      cy.get('@connectionCtx').then(({ org, clientId, serviceId }: any) => {
+      cy.get('@connectionCtx').then(({ org, clientId, serviceId, serviceTitle }: any) => {
         createConnection(
           org,
           clientId,
@@ -123,13 +130,13 @@ describe('Notification Service - Connection Request Emails', () => {
             runConnectionLifecycleAction(org, id, 'activate')
             waitForConnectionProvisioned(org, id)
             cy.mailpitAssertMessageCount(
-              emailSubject('Connection Request Approved', serviceId),
+              subjectQuery(`Connection request approved: ${serviceTitle}`),
               1
             )
 
             revokeConnection(org, id)
             cy.mailpitAssertMessageCount(
-              emailSubject('Connection Revoked', serviceId),
+              subjectQuery(`Connection revoked: ${serviceTitle}`),
               1
             )
           },

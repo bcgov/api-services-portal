@@ -32,9 +32,16 @@ const {
 // Fire and forget, like the provisioner event: sending email must not hold up
 // or fail the save. notifyChange logs its own failures; this is a safety net.
 const notifyChange = (context, args) => {
+  // skipAccessControl replaces the hook context and drops the signed-in user.
+  const identity = context?.authedItem || {};
   new ConnectionRequestNotificationService()
     .notifyChange({
       ...args,
+      actor: {
+        name: identity.name,
+        email: identity.email,
+        namespace: identity.namespace,
+      },
       context: context.createContext({ skipAccessControl: true }),
     })
     .catch((err) => {

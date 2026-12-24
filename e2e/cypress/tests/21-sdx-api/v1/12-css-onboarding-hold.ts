@@ -1,6 +1,7 @@
 import {
   createSubsystem,
   new_service,
+  SDX_UI_URL,
   updateSubsystemIntegrationClients,
 } from '../../../support/sdx-commands'
 
@@ -54,9 +55,9 @@ describe('CSS onboarding hold', { retries: 0 }, () => {
     cy.get('@hold').then((hold: any) => {
       const { org, service, consumerName, integrationId, requester } = hold
       const request = accessRequest(service, requester)
-      const inviteSubject = `Your CSS request ${integrationId}: P2P onboarding needed`
-      const apsSubject = `P2P onboarding needed: ${request.clientId}, CSS request ${integrationId}`
-      const doneSubject = `SDX onboarding complete - ${integrationId}`
+      const inviteSubject = `CSS request ID ${integrationId}: P2P onboarding required`
+      const apsSubject = `P2P onboarding needed: ${request.clientId}, CSS request ID ${integrationId}`
+      const doneSubject = `CSS request ${integrationId}: P2P onboarding complete. Connection request being reviewed.`
 
       postAccessRequest(integrationId, request).then((response) => {
         expect(response.status).to.eq(200)
@@ -69,6 +70,8 @@ describe('CSS onboarding hold', { retries: 0 }, () => {
             expect(details.HTML).to.include('Hi Jane,')
             expect(details.HTML).to.include('complete Peer-to-Peer (P2P) onboarding')
             expect(details.HTML).to.include('A P2P operator will contact you')
+            expect(details.HTML).to.include('Note: You will be asked to sign in with B.C. government IDIR')
+            expect(details.HTML).to.include(`href="${SDX_UI_URL}/connections"`)
             expect(details.HTML).to.include(integrationId)
           })
         })
@@ -76,8 +79,14 @@ describe('CSS onboarding hold', { retries: 0 }, () => {
           cy.mailpitGetMessage(message.ID).then((details) => {
             expect(details.HTML).to.include(requester.displayName)
             expect(details.HTML).to.include(requester.email)
-            expect(details.HTML).to.include(service.name)
+            expect(details.HTML).to.include(service.title || service.name)
+            expect(details.HTML).to.include(org.title || org.name)
             expect(details.HTML).to.include('Create a JSM onboarding ticket on behalf of the requestor')
+            expect(details.HTML).to.include('Create onboarding ticket')
+            expect(details.HTML).to.include(
+              'https://dpdd.atlassian.net/servicedesk/customer/portal/1/group/2/create/665'
+            )
+            expect(details.HTML).not.to.include('B.C. government IDIR')
             expect(details.HTML).to.include(integrationId)
           })
         })
@@ -150,7 +159,15 @@ describe('CSS onboarding hold', { retries: 0 }, () => {
                         expect(details.To.map((to) => to.Address)).to.include(
                           requester.email
                         )
-                        expect(details.HTML).to.include('submitted for approval')
+                        expect(details.HTML).to.include(
+                          `P2P onboarding is complete for P2P subsystem ${consumerName}`
+                        )
+                        expect(details.HTML).to.include('/console/common-sso')
+                        expect(details.HTML).to.include(`org=${org.name}`)
+                        expect(details.HTML).to.include('openClient=')
+                        expect(details.HTML).to.include(
+                          'The provider access manager will be in touch'
+                        )
                       })
                     }
                   )

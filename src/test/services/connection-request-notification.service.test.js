@@ -124,19 +124,15 @@ describe('ConnectionRequestNotificationService', () => {
       { name: 'Portal <User>' },
       'connection-rqst',
       {
-        hasCssDetails: true,
-        cssClientId: 'CLIENT<&>',
-        cssIntegrationId: 'INTEGRATION',
-        cssPrivacyZone: 'ZONE<&>',
-        sdxClientId: 'SDX-CLIENT',
-        requestedBy: 'Jane <jane@example.com>',
+        showOutcomeTable: true,
+        showLateLink: true,
+        headline: 'Connection request approved',
+        message: 'Your connection request has been approved.',
+        serviceOrganization: 'CLIENT<&>',
+        serviceName: 'ZONE<&>',
         serviceId: 'SERVICE',
-        environment: 'prod',
-        policyVersion: 'SDX.R1.00',
+        scopes: 'Jane <jane@example.com>',
         connectionsUrl: 'https://api.example.com/connections?x=1&y=2',
-        brochureUrl: 'https://sdx.example.com',
-        headline: 'Connection request waiting for approval',
-        message: 'A new connection request is waiting for your approval.',
       }
     );
 
@@ -144,44 +140,73 @@ describe('ConnectionRequestNotificationService', () => {
     expect(content).toContain('CLIENT&lt;&amp;&gt;');
     expect(content).toContain('ZONE&lt;&amp;&gt;');
     expect(content).toContain('Jane &lt;jane@example.com&gt;');
-    expect(content).toContain('Requested by');
-    expect(content).toContain('Common Single Sign-on');
+    expect(content).toContain('Service organization');
+    expect(content).toContain('scope="row"');
+    expect(content).not.toContain('Common Single Sign-on');
     expect(content).toContain('Secure Data Exchange');
+    expect(content).toContain('Peer-to-Peer Service');
     expect(content).toContain('API Program Services Team');
     expect(content).toContain('View request');
-    expect(content).toContain('Connection request waiting for approval');
-    expect(content).toContain(
-      'A new connection request is waiting for your approval.'
-    );
+    expect(content).toContain('Connection request approved');
+    expect(content).toContain('Your connection request has been approved.');
     expect(content).toContain(
       'href="https://api.example.com/connections?x=1&amp;y=2"'
     );
-    expect(content).toContain('href="https://sdx.example.com"');
+    expect(content).not.toContain('Open Secure Data Exchange');
+    expect(content).toMatch(/<a[^>]*class="button"[^>]*style="[^"]*color:\s*(?:#ffffff|white)/i);
+    expect(content).toMatch(/<th[^>]*style="[^"]*color:\s*#606060/i);
+    expect(content).toContain('a:focus{outline:2px solid #013366 !important');
+    expect(content).not.toContain('a.button:focus');
+    expect(content.indexOf('a:focus')).toBeLessThan(content.indexOf('</head>'));
+    expect(content.indexOf('<body')).toBeLessThan(content.lastIndexOf('a:focus'));
   });
 
-  it('omits the CSS details table when the request has none', () => {
+  it('keeps each letter inside its own blocks', () => {
     const service = new NotificationService({
       getConfig: () => ({ notification: { enabled: false } }),
     });
-    const context = { serviceId: 'SERVICE', cssClientId: 'Not specified' };
-
-    const without = service.templateToContent(
+    const rejected = service.templateToContent(
       { name: 'User' },
       'connection-rqst',
-      { ...context, hasCssDetails: false }
+      {
+        showOutcomeTable: true,
+        showDecisionContact: true,
+        headline: 'Connection request rejected',
+        message: 'Your connection request has been rejected.',
+        serviceId: 'SERVICE',
+        actorName: 'Not specified',
+        actorEmail: 'Not specified',
+        actorRoleLabel: 'Access manager',
+      }
     );
-    const withCss = service.templateToContent(
+    const review = service.templateToContent(
       { name: 'User' },
       'connection-rqst',
-      { ...context, hasCssDetails: true }
+      {
+        isManagerReview: true,
+        showEarlyLink: true,
+        headline: 'Connection request requires review',
+        message: 'A connection request requires your review in the SDX Catalogue.',
+        connectionsUrl: 'https://api.example.com/connections',
+        serviceId: 'SERVICE',
+        clientOrganization: 'Consumer Ministry',
+      }
     );
 
-    expect(without).not.toContain('Common Single Sign-on');
-    expect(without).not.toContain('{{#if');
-    expect(without).not.toContain('{{/if}}');
-    expect(without).toContain('Secure Data Exchange');
-    expect(withCss).toContain('Common Single Sign-on');
-    expect(withCss).not.toContain('{{#if');
+    expect(rejected).not.toContain('Common Single Sign-on');
+    expect(rejected).not.toContain('{{#if');
+    expect(rejected).not.toContain('{{/if}}');
+    expect(rejected).not.toContain('button-table');
+    expect(rejected).not.toContain('View request');
+    expect(rejected).not.toContain('B.C. government IDIR');
+    expect(rejected).toContain('contact the individual who made this decision');
+    expect(rejected).toContain('Access manager');
+    expect(rejected).not.toContain('Provider access manager');
+    expect(review).toContain('View request');
+    expect(review).toContain('Client organization');
+    expect(review).toContain('B.C. government IDIR');
+    expect(review).not.toContain('contact the individual who revoked access');
+    expect(review).not.toContain('{{#if');
   });
 
   it('does not expand placeholders injected through context values', () => {
@@ -193,15 +218,15 @@ describe('ConnectionRequestNotificationService', () => {
       { name: 'Portal User' },
       'connection-rqst',
       {
-        hasCssDetails: true,
-        cssClientId: '{{connectionsUrl}}',
-        sdxClientId: 'sample-client',
+        showOutcomeTable: true,
+        serviceId: '{{connectionsUrl}}',
         connectionsUrl: 'https://api.example.com/connections',
       }
     );
 
     expect(content).toContain('{{connectionsUrl}}');
-    expect(content).toContain('{{serviceId}}');
+    expect(content).toContain('{{headline}}');
+    expect(content).not.toContain('https://api.example.com/connections');
   });
 
   it('notifies Connection.Manage users when a request is created', async () => {
@@ -219,11 +244,17 @@ describe('ConnectionRequestNotificationService', () => {
       },
     ]);
     const findRoleAccessManagers = jest.fn().mockResolvedValue([]);
+    const findClient = jest.fn().mockResolvedValue({
+      name: 'WIDGETS-RI-UI',
+      namespace: 'consumer-ns',
+      organization: { title: 'Consumer Ministry', name: 'consumer-org' },
+    });
     const service = new ConnectionRequestNotificationService(
       { notify },
       findService,
       findAccessManagers,
-      findRoleAccessManagers
+      findRoleAccessManagers,
+      findClient
     );
 
     await service.notifyChange({
@@ -238,22 +269,24 @@ describe('ConnectionRequestNotificationService', () => {
       'Connection.Manage'
     );
     expect(findRoleAccessManagers).toHaveBeenCalledWith({}, 'LAB.MIN.CLIENT');
+    expect(findClient).toHaveBeenCalledWith({}, 'LAB.MIN.CLIENT');
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'manager@example.com' }),
+      expect.objectContaining({ email: 'manager@example.com', name: 'Access' }),
       expect.objectContaining({
         template: 'connection-rqst',
-        subject: 'Connection Request - LAB.MIN.SERVICE.v1',
+        subject: 'Connection request requires review',
         context: expect.objectContaining({
-          cssClientId: 'css-client',
+          isManagerReview: true,
+          showEarlyLink: true,
           cssIntegrationId: 'css-integration',
-          cssPrivacyZone: 'citizen',
-          hasCssDetails: true,
-          sdxClientId: 'LAB.MIN.CLIENT',
           requestedBy: 'Request User (requester@example.com)',
+          clientOrganization: 'Consumer Ministry',
+          clientSubsystem: 'WIDGETS-RI-UI',
           serviceId: 'LAB.MIN.SERVICE.v1',
+          serviceOrganization: 'ministry-of-citz',
           connectionsUrl:
-            'http://sdx-ui.example.com/connections?org=ministry-of-citz',
-          headline: 'Connection request waiting for approval',
+            'http://sdx-ui.example.com/connections?org=ministry-of-citz&openClient=LAB.MIN.CLIENT',
+          headline: 'Connection request requires review',
         }),
       })
     );
@@ -289,15 +322,16 @@ describe('ConnectionRequestNotificationService', () => {
       expect.objectContaining({ email: 'requester@example.com' }),
       expect.objectContaining({
         template: 'connection-rqst',
-        subject: 'Connection Request Approved - LAB.MIN.SERVICE.v1',
+        subject: 'Connection request approved: Provider API',
         context: expect.objectContaining({
           headline: 'Connection request approved',
-          message: 'Your connection request was approved.',
+          message: 'Your connection request has been approved.',
           serviceOrganization: 'Provider Ministry',
           serviceName: 'Provider API',
           scopes: 'service:read, service:write',
+          showLateLink: true,
           connectionsUrl:
-            'http://sdx-ui.example.com/connections?org=ministry-of-client',
+            'http://sdx-ui.example.com/console/common-sso?org=ministry-of-client&openClient=LAB.MIN.CLIENT',
         }),
       })
     );
@@ -311,12 +345,15 @@ describe('ConnectionRequestNotificationService', () => {
     expect(content).toContain('Service name');
     expect(content).toContain('Provider API');
     expect(content).toContain('Provider Ministry');
+    expect(content).toContain('about a minute');
+    expect(content).toContain('Note: You will be asked to sign in with B.C. government IDIR');
+    expect(content).not.toContain('Common Single Sign-on');
   });
 
   it.each([
     ['untitled service', { name: 'LAB.MIN.SERVICE.v1', organization: { name: 'provider-org' } }, 'provider-org'],
     ['nested organization slug', { subsystem: { organization: { name: 'nested-org' } } }, 'nested-org'],
-    ['removed service', undefined, 'Not available'],
+    ['removed service', undefined, 'Not specified'],
   ])('renders approval details safely for %s', async (_, result, organization) => {
     const notify = jest.fn().mockResolvedValue(undefined);
     const findService = result
@@ -336,12 +373,16 @@ describe('ConnectionRequestNotificationService', () => {
     expect(notify).toHaveBeenCalledTimes(1);
     const [recipient, email] = notify.mock.calls[0];
     expect(email.context.serviceOrganization).toBe(organization);
-    expect(email.context.serviceName).toBeUndefined();
+    expect(email.context.serviceName).toBe('Not specified');
+    expect(email.subject).toBe(
+      'Connection request approved: LAB.MIN.SERVICE.v1'
+    );
     const renderer = new NotificationService({
       getConfig: () => ({ notification: { enabled: false } }),
     });
     const content = renderer.templateToContent(recipient, email.template, email.context);
-    expect(content).not.toContain('Service name');
+    expect(content).toContain('Service name');
+    expect(content).toContain('Not specified');
     expect(content).toContain(organization);
     expect(content).toContain('LAB.MIN.SERVICE.v1');
   });
@@ -412,7 +453,7 @@ describe('ConnectionRequestNotificationService', () => {
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({
         email: 'jane@example.com',
-        name: 'Jane Requester',
+        name: 'Jane',
       }),
       expect.objectContaining({
         context: expect.objectContaining({
@@ -465,11 +506,13 @@ describe('ConnectionRequestNotificationService', () => {
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'requester@example.com' }),
       expect.objectContaining({
-        subject: 'Connection Request Rejected - LAB.MIN.SERVICE.v1',
+        subject: 'Connection request rejected: LAB.MIN.SERVICE.v1',
         context: expect.objectContaining({
           headline: 'Connection request rejected',
-          sdxClientId: 'LAB.MIN.CLIENT',
+          message: 'Your connection request has been rejected.',
+          serviceId: 'LAB.MIN.SERVICE.v1',
           connectionsUrl: '',
+          showDecisionContact: true,
         }),
       })
     );
@@ -502,8 +545,17 @@ describe('ConnectionRequestNotificationService', () => {
     expect(content).not.toContain('button-table');
     expect(content).not.toContain('View activity');
     expect(content).not.toContain('View request');
+    expect(content).not.toContain('B.C. government IDIR');
     expect(content).toContain(email.context.headline);
-    expect(content).toContain('Open Secure Data Exchange');
+    expect(content).toContain('Peer-to-Peer Service');
+    expect(content).not.toContain('Open Secure Data Exchange');
+    if (event === 'revoked') {
+      expect(content).toContain('contact the individual who revoked access');
+      expect(content).toContain('Access manager');
+    } else {
+      expect(content).toContain('contact the individual who made this decision');
+      expect(content).toContain(email.context.actorRoleLabel);
+    }
   });
 
   describe('requester and link edge cases', () => {
@@ -544,8 +596,8 @@ describe('ConnectionRequestNotificationService', () => {
         expect.objectContaining({
           context: expect.objectContaining({
             requestedBy: 'Not specified',
-            hasCssDetails: false,
-            cssClientId: 'Not specified',
+            cssIntegrationId: 'Not specified',
+            clientSubsystem: 'Not specified',
           }),
         })
       );
@@ -601,7 +653,8 @@ describe('ConnectionRequestNotificationService', () => {
         expect.objectContaining({ email: 'requester@example.com' }),
         expect.objectContaining({
           context: expect.objectContaining({
-            connectionsUrl: 'http://sdx-ui.example.com/connections',
+            connectionsUrl:
+              'http://sdx-ui.example.com/console/common-sso?openClient=LAB.MIN.CLIENT',
           }),
         })
       );
@@ -703,6 +756,177 @@ describe('ConnectionRequestNotificationService', () => {
       ).resolves.toBeUndefined();
     });
   });
+
+  it('shows proposed scopes when changed access needs review again', async () => {
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const findService = jest.fn().mockResolvedValue({
+      namespace: 'service-gateway',
+      title: 'Provider API',
+      organization: { name: 'ministry-of-citz' },
+      subsystem: { clientId: 'PROVIDER.CLIENT', namespace: 'service-gateway' },
+    });
+    const service = new ConnectionRequestNotificationService(
+      { notify },
+      findService,
+      jest.fn().mockResolvedValue([
+        { name: 'Smith, John CITZ:EX', email: 'john@example.com' },
+      ]),
+      jest.fn().mockResolvedValue([]),
+      jest.fn().mockResolvedValue({ name: 'WIDGETS-RI-UI' })
+    );
+
+    await service.notifyChange({
+      context: {},
+      operation: 'update',
+      existingItem: { ...connection, isApproved: true, proposedConfiguration: '{}' },
+      originalInput: {
+        proposedConfiguration: { requesterDetails: { scopes: ['read'] } },
+      },
+      updatedItem: {
+        ...connection,
+        isApproved: true,
+        proposedConfiguration: JSON.stringify({
+          requesterDetails: { scopes: ['read'] },
+        }),
+      },
+    });
+
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'John', email: 'john@example.com' }),
+      expect.objectContaining({
+        subject: 'Connection change request requires review: Provider API',
+        context: expect.objectContaining({
+          headline: 'Connection change request requires review',
+          scopes: 'read',
+          clientSubsystem: 'WIDGETS-RI-UI',
+          showEarlyLink: true,
+        }),
+      })
+    );
+  });
+
+  it('omits the button when proposed changes are rejected', async () => {
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const service = new ConnectionRequestNotificationService(
+      { notify },
+      undefined,
+      undefined,
+      undefined,
+      findClient
+    );
+    await service.notifyChange({
+      context: {},
+      actor: { name: 'Ada Manager', email: 'ada@example.com', namespace: 'anywhere' },
+      operation: 'update',
+      existingItem: {
+        ...connection,
+        isApproved: true,
+        proposedConfiguration: JSON.stringify({ requesterDetails: { scopes: ['read'] } }),
+      },
+      originalInput: { proposedConfiguration: {} },
+      updatedItem: { ...connection, isApproved: true, proposedConfiguration: '{}' },
+    });
+
+    const email = notify.mock.calls[0][1];
+    expect(email.subject).toBe(
+      'Connection change request rejected: LAB.MIN.SERVICE.v1'
+    );
+    expect(email.context.connectionsUrl).toBe('');
+    expect(email.context.showDecisionContact).toBe(true);
+    expect(email.context.actorName).toBe('Ada Manager');
+    const renderer = new NotificationService({
+      getConfig: () => ({ notification: { enabled: false } }),
+    });
+    const content = renderer.templateToContent(
+      notify.mock.calls[0][0],
+      email.template,
+      email.context
+    );
+    expect(content).not.toContain('button-table');
+    expect(content).toContain('Your existing connection and access remain unchanged.');
+    expect(content).toContain('Ada Manager');
+    expect(content).toContain(email.context.actorRoleLabel);
+    expect(content).toContain('contact the individual who made this decision');
+  });
+
+  it('labels a client who cancels a pending request as the client access manager', async () => {
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const service = new ConnectionRequestNotificationService(
+      { notify },
+      jest.fn().mockResolvedValue({ namespace: 'service-gateway' }),
+      undefined,
+      undefined,
+      jest.fn().mockResolvedValue({
+        namespace: 'consumer-ns',
+        organization: { name: 'client-org' },
+      })
+    );
+    await service.notifyChange({
+      context: {},
+      actor: {
+        name: 'Casey Client',
+        email: 'casey@example.com',
+        namespace: 'consumer-ns',
+      },
+      operation: 'delete',
+      existingItem: { ...connection, isActive: false },
+    });
+
+    const email = notify.mock.calls[0][1];
+    expect(email.subject).toBe('Connection request rejected: LAB.MIN.SERVICE.v1');
+    expect(email.context.actorRoleLabel).toBe('Client access manager');
+    const renderer = new NotificationService({
+      getConfig: () => ({ notification: { enabled: false } }),
+    });
+    const content = renderer.templateToContent(
+      notify.mock.calls[0][0],
+      email.template,
+      email.context
+    );
+    expect(content).toContain('Client access manager');
+    expect(content).toContain('Casey Client');
+    expect(content).not.toContain('Provider access manager');
+  });
+
+  it.each([
+    ['service namespace', 'service-gateway', 'consumer-ns', 'client-org', 'Provider access manager'],
+    ['consumer namespace', 'consumer-ns', 'consumer-ns', 'client-org', 'Client access manager'],
+    ['client organization name', 'client-org', 'another-ns', 'client-org', 'Client access manager'],
+    ['anyone else', 'other', 'another-ns', 'client-org', 'Access manager'],
+  ])(
+    'labels the person who revoked access by %s',
+    async (_label, actorNamespace, consumerNamespace, organizationName, role) => {
+      const notify = jest.fn().mockResolvedValue(undefined);
+      const service = new ConnectionRequestNotificationService(
+        { notify },
+        jest.fn().mockResolvedValue({ namespace: 'service-gateway' }),
+        undefined,
+        undefined,
+        jest.fn().mockResolvedValue({
+          namespace: consumerNamespace,
+          organization: { name: organizationName },
+        })
+      );
+      await service.notifyChange({
+        context: {},
+        actor: {
+          name: actorNamespace === 'other' && role === 'Access manager' ? '' : 'Sam Revoker',
+          email: role === 'Access manager' ? '' : 'sam@example.com',
+          namespace: actorNamespace,
+        },
+        operation: 'delete',
+        existingItem: { ...connection, isApproved: true, isActive: false },
+      });
+      const email = notify.mock.calls[0][1];
+      expect(email.subject).toBe('Connection revoked: LAB.MIN.SERVICE.v1');
+      expect(email.context.actorRoleLabel).toBe(role);
+      expect(email.context.connectionsUrl).toBe('');
+      if (role === 'Access manager') {
+        expect(email.context.actorName).toBe('Not specified');
+        expect(email.context.actorEmail).toBe('Not specified');
+      }
+    }
+  );
 
   it('does not notify for an unrelated update', async () => {
     const notify = jest.fn().mockResolvedValue(undefined);
