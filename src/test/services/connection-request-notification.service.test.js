@@ -176,6 +176,7 @@ describe('ConnectionRequestNotificationService', () => {
         serviceId: 'SERVICE',
         actorName: 'Not specified',
         actorEmail: 'Not specified',
+        actorRoleLabel: 'Access manager',
       }
     );
     const review = service.templateToContent(
@@ -198,7 +199,9 @@ describe('ConnectionRequestNotificationService', () => {
     expect(rejected).not.toContain('button-table');
     expect(rejected).not.toContain('View request');
     expect(rejected).not.toContain('B.C. government IDIR');
-    expect(rejected).toContain('contact the provider access manager');
+    expect(rejected).toContain('contact the individual who made this decision');
+    expect(rejected).toContain('Access manager');
+    expect(rejected).not.toContain('Provider access manager');
     expect(review).toContain('View request');
     expect(review).toContain('Client organization');
     expect(review).toContain('B.C. government IDIR');
@@ -550,7 +553,8 @@ describe('ConnectionRequestNotificationService', () => {
       expect(content).toContain('contact the individual who revoked access');
       expect(content).toContain('Access manager');
     } else {
-      expect(content).toContain('contact the provider access manager');
+      expect(content).toContain('contact the individual who made this decision');
+      expect(content).toContain(email.context.actorRoleLabel);
     }
   });
 
@@ -841,7 +845,47 @@ describe('ConnectionRequestNotificationService', () => {
     expect(content).not.toContain('button-table');
     expect(content).toContain('Your existing connection and access remain unchanged.');
     expect(content).toContain('Ada Manager');
-    expect(content).toContain('Provider access manager');
+    expect(content).toContain(email.context.actorRoleLabel);
+    expect(content).toContain('contact the individual who made this decision');
+  });
+
+  it('labels a client who cancels a pending request as the client access manager', async () => {
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const service = new ConnectionRequestNotificationService(
+      { notify },
+      jest.fn().mockResolvedValue({ namespace: 'service-gateway' }),
+      undefined,
+      undefined,
+      jest.fn().mockResolvedValue({
+        namespace: 'consumer-ns',
+        organization: { name: 'client-org' },
+      })
+    );
+    await service.notifyChange({
+      context: {},
+      actor: {
+        name: 'Casey Client',
+        email: 'casey@example.com',
+        namespace: 'consumer-ns',
+      },
+      operation: 'delete',
+      existingItem: { ...connection, isActive: false },
+    });
+
+    const email = notify.mock.calls[0][1];
+    expect(email.subject).toBe('Connection request rejected: LAB.MIN.SERVICE.v1');
+    expect(email.context.actorRoleLabel).toBe('Client access manager');
+    const renderer = new NotificationService({
+      getConfig: () => ({ notification: { enabled: false } }),
+    });
+    const content = renderer.templateToContent(
+      notify.mock.calls[0][0],
+      email.template,
+      email.context
+    );
+    expect(content).toContain('Client access manager');
+    expect(content).toContain('Casey Client');
+    expect(content).not.toContain('Provider access manager');
   });
 
   it.each([
