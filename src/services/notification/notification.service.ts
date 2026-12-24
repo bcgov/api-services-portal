@@ -102,12 +102,16 @@ export class NotificationService {
     const inlined = fs.existsSync(stylesheet)
       ? juice.inlineContent(html, fs.readFileSync(stylesheet, 'utf8'))
       : html;
-    // :focus cannot be inlined. Keep it in a style block so keyboard users
-    // get a navy outline with a white gap around the button.
-    const template = inlined.replace(
-      '</head>',
-      '<style type="text/css">a.button:focus{outline:2px solid #013366;outline-offset:2px;box-shadow:0 0 0 2px #ffffff;}</style></head>'
-    );
+    // Outlook applies :focus only to type selectors and may drop head styles.
+    // The only links in this template are the buttons.
+    const focusStyle =
+      '<style type="text/css">a:focus{outline:2px solid #013366 !important;outline-offset:2px !important;box-shadow:0 0 0 2px #ffffff !important;}</style>';
+    const template =
+      templateName === 'connection-rqst'
+        ? inlined
+            .replace('</head>', `${focusStyle}</head>`)
+            .replace(/<body\b[^>]*>/, (openTag) => `${openTag}${focusStyle}`)
+        : inlined;
     // Single pass so substituted values can never introduce new placeholders
     const substituted = template.replace(/{{(\w+)}}/g, (placeholder, key) => {
       if (!Object.prototype.hasOwnProperty.call(values, key)) return placeholder;

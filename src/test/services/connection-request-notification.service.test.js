@@ -155,6 +155,10 @@ describe('ConnectionRequestNotificationService', () => {
     expect(content).not.toContain('Open Secure Data Exchange');
     expect(content).toMatch(/<a[^>]*class="button"[^>]*style="[^"]*color:\s*(?:#ffffff|white)/i);
     expect(content).toMatch(/<th[^>]*style="[^"]*color:\s*#606060/i);
+    expect(content).toContain('a:focus{outline:2px solid #013366 !important');
+    expect(content).not.toContain('a.button:focus');
+    expect(content.indexOf('a:focus')).toBeLessThan(content.indexOf('</head>'));
+    expect(content.indexOf('<body')).toBeLessThan(content.lastIndexOf('a:focus'));
   });
 
   it('keeps each letter inside its own blocks', () => {
